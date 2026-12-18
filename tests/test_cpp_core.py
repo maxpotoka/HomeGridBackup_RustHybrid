@@ -298,5 +298,95 @@ class CppI18nTest(unittest.TestCase):
 
 
 
+@unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
+class CppConfigLoadTest(unittest.TestCase):
+    """Compare C++ load_state with core/config.py load_state (config.json part)."""
+
+    VALID_ID = '0123456789abcdef0123456789abcdef'
+
+    CASES = {
+        'no_file': None,
+        'full': {'server': ' 10.0.0.5 ', 'backup_dir': '~/Arch', 'keep_last_count': 9,
+                 'sched_time': '7:05', 'sched_prio': 3,
+                 'srv_fmt': {'a': 'zip', 'b': 'bad'}, 'delete_mode': 'direct',
+                 'stats_min_ratio': 0.5, 'device_id': VALID_ID},
+        'invalid_values': {'device_id': VALID_ID, 'lang': 'de', 'theme': 'light',
+                           'ui_scale': 'bogus', 'ui_font': 9, 'ui_font_family': 'X' * 80,
+                           'tray_backend': 'gtk', 'archive_format': 'zip',
+                           'delete_mode': 'permanent', 'sched_time': '25:00',
+                           'dl_chunk_mb': 64, 'copy_buf_kb': 300, 'all_time_mb': 12.345,
+                           'stats_min_ratio': 1.5, 'min_archive_size_ratio': 0.9,
+                           'op_history': list(range(30)),
+                           'server_history': [' a ', '', 'b'] + [f'h{i}' for i in range(20)],
+                           'favorite_servers': ['x'] * 12, 'mirror_enabled': True,
+                           'mirror_dir': '', 'net_enabled': True, 'net_dir': '~/net'},
+        'bad_number_aborts_block': {'device_id': VALID_ID, 'theme': 'light',
+                                    'net_max_archives': 'abc', 'lang': 'uk'},
+        'numeric_strings': {'device_id': VALID_ID, 'download_buf_kb': '64',
+                            'net_max_archives': '', 'net_max_size_gb': 2.5},
+        'flags': {'device_id': VALID_ID, 'hw_checked': True, 'lite_mode': False,
+                  'silent_cleanup': True, 'sched_wake': True},
+    }
+
+    def _py_state(self, home, cfg_path, args=()):
+        import sys
+        import importlib
+        sys.path.insert(0, ROOT)
+        cfg = importlib.import_module('core.config')
+        cfg = importlib.reload(cfg)
+        missing = os.path.join(home, 'missing')
+        cfg.CFG_FILE = cfg_path if cfg_path else missing
+        cfg.LEGACY_CFG_FILE = missing
+        cfg.ENV_FILE = os.path.join(home, 'no.env')
+        cfg.LEGACY_ENV_FILE = os.path.join(home, 'no-legacy.env')
+        cfg.DEFAULT_BACKUP_DIR = os.path.join(home, 'BackupHGM')
+        cfg.ARGS_LOW = [a.lower() for a in args]
+        cfg.commit_state = lambda state: None
+        return cfg.load_state()
+
+    def test_matches_python(self):
+        for name, payload in self.CASES.items():
+            with self.subTest(case=name):
+                home = tempfile.mkdtemp()
+                cfg_path = None
+                if payload is not None:
+                    cfg_path = os.path.join(home, 'config.json')
+                    with open(cfg_path, 'w', encoding='utf-8') as f:
+                        json.dump(payload, f)
+                old_home = os.environ.get('HOME')
+                os.environ['HOME'] = home
+                try:
+                    py = self._py_state(home, cfg_path)
+                finally:
+                    if old_home is None:
+                        os.environ.pop('HOME', None)
+                    else:
+                        os.environ['HOME'] = old_home
+                args = ['config-load', '--home', home, '--device-id', py['device_id']]
+                if cfg_path:
+                    args += ['--path', cfg_path]
+                out = _cli(*args)
+                cpp = out['state']
+                py_clean = {k: v for k, v in py.items()}
+                self.assertEqual(sorted(cpp), sorted(py_clean))
+                for k in py_clean:
+                    self.assertEqual(cpp[k], py_clean[k], k)
+
+    def test_lite_argument(self):
+        home = tempfile.mkdtemp()
+        old_home = os.environ.get('HOME')
+        os.environ['HOME'] = home
+        try:
+            py = self._py_state(home, None, args=['--lite'])
+        finally:
+            if old_home is None:
+                os.environ.pop('HOME', None)
+            else:
+                os.environ['HOME'] = old_home
+        out = _cli('config-load', '--home', home, '--device-id', py['device_id'], '--lite')
+        self.assertEqual(out['state']['lite_mode'], py['lite_mode'])
+        self.assertTrue(py['lite_mode'])
+
+
 if __name__ == '__main__':
     unittest.main()

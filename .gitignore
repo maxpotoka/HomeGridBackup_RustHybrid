@@ -48,6 +48,8 @@ __pycache__/
 !/tools/
 /tools/*
 !/tools/gen_i18n_cpp.py
+!/cpp/hgb-core/src/hgb_config.cpp
+!/cpp/hgb-core/include/hgb_config.h
 
 # 4) точечно разрешаем файлы из списка
 !/build_x86.bat

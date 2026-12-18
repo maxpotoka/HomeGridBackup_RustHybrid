@@ -9,11 +9,14 @@
 
 #include "hgb_core.h"
 #include "hgb_files.h"
+#include "hgb_config.h"
 #include "hgb_gfs.h"
 #include "hgb_i18n.h"
 
 #include <cstdio>
 #include <cstdint>
+#include <fstream>
+#include <optional>
 #include <cstdlib>
 #include <map>
 #include <string>
@@ -31,6 +34,7 @@ void print_usage() {
     std::puts("  hgb-core format-duration --sec SEC [--lang uk|en]");
     std::puts("  hgb-core pretty-phase --phase PHASE");
     std::puts("  hgb-core i18n-tr --lang uk|en --text TEXT");
+    std::puts("  hgb-core config-load --path FILE --home DIR --device-id HEX32");
     std::puts("  hgb-core --version | --help");
 }
 
@@ -71,8 +75,12 @@ std::map<std::string, std::string> parse_opts(int argc, char** argv, int start) 
         if (eq != std::string::npos) {
             opts[arg.substr(0, eq)] = arg.substr(eq + 1);
         } else {
-            if (i + 1 >= argc) fail("parse", "missing value for " + arg);
-            opts[arg] = argv[++i];
+            // A flag with no value (next token is another option or missing) is stored as "".
+            if (i + 1 >= argc || std::string(argv[i + 1]).rfind("--", 0) == 0) {
+                opts[arg] = "";
+            } else {
+                opts[arg] = argv[++i];
+            }
         }
     }
     return opts;
@@ -186,6 +194,29 @@ int main(int argc, char** argv) {
         const std::string text = opts.count("--text") ? opts["--text"] : "";
         std::printf("{\"ok\":true,\"cmd\":\"i18n-tr\",\"text\":\"%s\"}\n",
                     json_escape(hgb::tr(text, lang)).c_str());
+        return 0;
+    }
+
+    if (cmd == "config-load") {
+        const std::string path = opts.count("--path") ? opts["--path"] : "";
+        const std::string home = require(opts, cmd, "--home");
+        const std::string device_id = require(opts, cmd, "--device-id");
+        std::optional<nlohmann::json> file;
+        if (!path.empty()) {
+            std::ifstream in(path);
+            if (in) {
+                nlohmann::json j = nlohmann::json::parse(in, nullptr, false);
+                if (!j.is_discarded()) file = j;
+            }
+        }
+        // Mode flags (e.g. --lite) are passed through as-is; other options are consumed above.
+        std::vector<std::string> extra;
+        for (int i = 2; i < argc; ++i) {
+            std::string a = argv[i];
+            if (a == "--lite" || a == "/lite") extra.push_back(a);
+        }
+        nlohmann::json state = hgb::load_state(file, home, device_id, extra);
+        std::printf("{\"ok\":true,\"cmd\":\"config-load\",\"state\":%s}\n", state.dump().c_str());
         return 0;
     }
 

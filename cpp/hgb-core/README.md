@@ -8,6 +8,7 @@ Same CLI and JSON protocol as the Rust binary, so `core/rust_bridge.py` can use 
 - CMake 3.16+, a C++17 compiler
 - zlib (CRC32)
 - OpenSSL (SHA-256, libcrypto)
+- nlohmann/json 3.11.3 (fetched by CMake at configure time; needs network on first configure)
 
 ## Build
 
@@ -22,4 +23,4 @@ Tests are skipped if the binary is not built. Set `HGB_CPP_CORE` to point at a b
 
 ## Status
 
-Only the native I/O core is ported. The rest of the application is still Python.
+Ported so far: copy/verify, GFS rotation planner, file helpers, i18n tables and tr(), and the config.json part of load_state. Still to port: secrets (.env), server pins, logs, scheduler, network, cloud, backup engine, console and GUI. The rest of the application is still Python.
