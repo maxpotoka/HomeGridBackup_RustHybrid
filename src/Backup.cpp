@@ -4,6 +4,8 @@
 #include "Gfs.h"
 #include "Integrity.h"
 #include "Network.h"
+#include "ArchiveLedger.h"
+#include "Reports.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -12,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QThread>
+#include <QUuid>
 #include <filesystem>
 
 namespace {
@@ -202,6 +205,10 @@ bool runCppBackup(AppConfig& config,
     while (config.operationHistory.size() > 25)
         config.operationHistory.removeLast();
     saveAppConfig(config);
+    appendArchiveLedger(config, "archive_created", operation);
+    writeOperationReports(
+        config, QUuid::createUuid().toString(QUuid::WithoutBraces),
+        operation);
     progress(context, progressCallback, 100, "Backup completed");
     report(context, logCallback, "Backup completed: " + finalPath);
     return true;

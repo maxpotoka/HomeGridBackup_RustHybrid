@@ -583,6 +583,18 @@ public:
                 }, Qt::QueuedConnection);
             }).detach();
         });
+        QAction* benchmarkAction =
+            toolsMenu->addAction("Local Benchmark");
+        connect(benchmarkAction, &QAction::triggered, this, [this]() {
+            BenchmarkDialog dialog(cppConfig_, this);
+            dialog.exec();
+        });
+        QAction* globalStatsAction =
+            toolsMenu->addAction("Global Speed Statistics");
+        connect(globalStatsAction, &QAction::triggered, this, [this]() {
+            GlobalStatsDialog dialog(cppConfig_, this);
+            dialog.exec();
+        });
 
         auto* central = new QWidget(this);
         auto* layout = new QVBoxLayout(central);

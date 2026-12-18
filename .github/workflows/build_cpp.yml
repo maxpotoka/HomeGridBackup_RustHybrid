@@ -34,3 +34,37 @@ jobs:
       - name: Test
         shell: bash
         run: ctest --test-dir build --output-on-failure
+
+  build-cpp-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 5
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "5.15.2"
+          host: "windows"
+          target: "desktop"
+          arch: "win64_msvc2019_64"
+      - name: Configure
+        shell: pwsh
+        run: cmake -S . -B build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env:Qt5_DIR"
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --parallel 2
+      - name: Test
+        shell: pwsh
+        run: ctest --test-dir build --output-on-failure
+
+  build-cpp-macos:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: brew install qt@5 openssl@3 zlib cmake ninja
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt@5)"
+      - name: Build
+        run: cmake --build build --parallel 2
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

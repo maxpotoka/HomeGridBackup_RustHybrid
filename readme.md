@@ -1,4 +1,23 @@
-# HomeGrid Backup
+# HomeGrid Backup C++ Edition
+
+Нативная C++17/Qt5-версия приложения.
+
+Сборка:
+
+```bash
+cmake -S . -B build
+cmake --build build -j2
+ctest --test-dir build --output-on-failure
+```
+
+Запуск:
+
+```bash
+./build/homegrid-backup-cpp --gui
+./build/homegrid-backup-cpp --cli --server http://192.168.1.10:18899 --pin PIN
+./build/homegrid-backup-cpp --verify /path/to/archive.zip
+./build/homegrid-backup-cpp --copy source.zip copy.zip
+```
 
 **HomeGrid Backup** — нативный кроссплатформенный клиент для автоматического и ручного резервного копирования данных с сервера **HomeGrid Monitor** без использования браузера.
 

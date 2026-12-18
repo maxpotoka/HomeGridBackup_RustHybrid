@@ -3,6 +3,8 @@
 #include "Files.h"
 #include "Integrity.h"
 #include "Scheduler.h"
+#include "Benchmark.h"
+#include "SpeedStats.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -231,6 +233,48 @@ ReportDialog::ReportDialog(const AppConfig& config,
                 .arg(result.crc32)
                 .arg(result.sha256)
                 .arg(result.ok ? "OK" : result.error));
+    }
+    layout->addWidget(text);
+}
+
+BenchmarkDialog::BenchmarkDialog(const AppConfig& config,
+                                 QWidget* parent)
+    : QDialog(parent) {
+    setWindowTitle("HomeGrid Backup - Local Benchmark");
+    resize(520, 300);
+    auto* layout = new QVBoxLayout(this);
+    QJsonObject result = runLocalBenchmark(config.backupDir);
+    auto* text = new QTextEdit();
+    text->setReadOnly(true);
+    text->setPlainText(
+        QString("CPU/SHA: %1 MB/s\n"
+                "Disk write: %2 MB/s\n"
+                "Disk read: %3 MB/s")
+            .arg(result.value("sha_mbs").toDouble(), 0, 'f', 1)
+            .arg(result.value("disk_w_mbs").toDouble(), 0, 'f', 1)
+            .arg(result.value("disk_r_mbs").toDouble(), 0, 'f', 1));
+    layout->addWidget(text);
+}
+
+GlobalStatsDialog::GlobalStatsDialog(AppConfig& config,
+                                     QWidget* parent)
+    : QDialog(parent) {
+    setWindowTitle("HomeGrid Backup - Global Speed Statistics");
+    resize(700, 420);
+    auto* layout = new QVBoxLayout(this);
+    auto* text = new QTextEdit();
+    text->setReadOnly(true);
+    SpeedStats stats = submitAndFetchGlobalStats(config);
+    if (stats.rows.isEmpty()) {
+        text->setPlainText(
+            stats.cacheUsed
+                ? "No cached global samples."
+                : "Global statistics unavailable: " + stats.error);
+    } else {
+        text->setPlainText(
+            QString("%1 global samples%2")
+                .arg(stats.samples)
+                .arg(stats.cacheUsed ? " (cache)" : ""));
     }
     layout->addWidget(text);
 }

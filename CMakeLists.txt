@@ -27,6 +27,12 @@ if(ANDROID)
         src/Tray.cpp
         src/Backup.cpp
         src/UiDialogs.cpp
+        src/Engine.cpp
+        src/Reports.cpp
+        src/Recycle.cpp
+        src/Benchmark.cpp
+        src/ArchiveLedger.cpp
+        src/SpeedStats.cpp
     )
     set_target_properties(homegrid-backup-cpp PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/android"
@@ -45,6 +51,12 @@ else()
     src/Tray.cpp
     src/Backup.cpp
     src/UiDialogs.cpp
+    src/Engine.cpp
+    src/Reports.cpp
+    src/Recycle.cpp
+    src/Benchmark.cpp
+    src/ArchiveLedger.cpp
+    src/SpeedStats.cpp
 )
 endif()
 

@@ -36,3 +36,17 @@ public:
     explicit ReportDialog(const AppConfig& config,
                           QWidget* parent = nullptr);
 };
+
+class BenchmarkDialog : public QDialog {
+    Q_OBJECT
+public:
+    explicit BenchmarkDialog(const AppConfig& config,
+                             QWidget* parent = nullptr);
+};
+
+class GlobalStatsDialog : public QDialog {
+    Q_OBJECT
+public:
+    explicit GlobalStatsDialog(AppConfig& config,
+                               QWidget* parent = nullptr);
+};
