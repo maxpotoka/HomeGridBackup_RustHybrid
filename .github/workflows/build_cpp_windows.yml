@@ -48,3 +48,11 @@ jobs:
         with:
           name: homegrid-backup-cpp-windows-x64
           path: release/homegrid-backup-cpp.exe
+      - name: Publish C++ Windows release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: cpp-win10-x64-latest
+          name: HomeGrid Backup C++ - Windows x64
+          body: Native C++/Qt Windows build.
+          files: release/homegrid-backup-cpp.exe
+          make_latest: false

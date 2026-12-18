@@ -34,3 +34,11 @@ jobs:
         with:
           name: homegrid-backup-cpp-ubuntu-x86_64
           path: homegrid-backup-cpp-ubuntu-x86_64.tar.gz
+      - name: Publish C++ Ubuntu release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: cpp-ubuntu-x64-latest
+          name: HomeGrid Backup C++ - Ubuntu x86_64
+          body: Native C++/Qt Ubuntu build.
+          files: homegrid-backup-cpp-ubuntu-x86_64.tar.gz
+          make_latest: false

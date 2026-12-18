@@ -36,3 +36,11 @@ jobs:
         with:
           name: homegrid-backup-cpp-macos-intel
           path: homegrid-backup-cpp-macos-intel.tar.gz
+      - name: Publish C++ macOS release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: cpp-macos-intel-latest
+          name: HomeGrid Backup C++ - macOS Intel
+          body: Native C++/Qt macOS Intel build.
+          files: homegrid-backup-cpp-macos-intel.tar.gz
+          make_latest: false
