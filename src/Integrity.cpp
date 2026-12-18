@@ -1,7 +1,7 @@
 #include "Integrity.h"
 
+#include <QCryptographicHash>
 #include <QFile>
-#include <openssl/sha.h>
 #include <zlib.h>
 
 IntegrityResult verifyIntegrity(const QString& path) {
@@ -12,8 +12,7 @@ IntegrityResult verifyIntegrity(const QString& path) {
         return r;
     }
 
-    SHA256_CTX sha;
-    SHA256_Init(&sha);
+    QCryptographicHash sha(QCryptographicHash::Sha256);
     uLong crc = crc32(0L, Z_NULL, 0);
     char buffer[1024 * 1024];
     quint64 total = 0;
@@ -21,22 +20,18 @@ IntegrityResult verifyIntegrity(const QString& path) {
     while (true) {
         qint64 n = file.read(buffer, sizeof(buffer));
         if (n <= 0) break;
-        SHA256_Update(&sha, buffer, static_cast<size_t>(n));
+        sha.addData(buffer, static_cast<int>(n));
         crc = crc32(crc, reinterpret_cast<const Bytef*>(buffer),
                     static_cast<uInt>(n));
         total += static_cast<quint64>(n);
     }
 
-    unsigned char digest[SHA256_DIGEST_LENGTH];
-    SHA256_Final(digest, &sha);
     r.ok = true;
     r.bytes = total;
     r.crc32 = QString("%1")
                   .arg(static_cast<uint>(crc), 8, 16, QLatin1Char('0'))
                   .toLower();
-    r.sha256 =
-        QByteArray(reinterpret_cast<char*>(digest),
-                   SHA256_DIGEST_LENGTH).toHex();
+    r.sha256 = sha.result().toHex();
     return r;
 }
 

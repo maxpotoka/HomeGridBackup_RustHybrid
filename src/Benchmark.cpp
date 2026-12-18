@@ -6,8 +6,8 @@
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QtEndian>
+#include <QCryptographicHash>
 
-#include <openssl/sha.h>
 #include <zlib.h>
 
 QJsonObject runLocalBenchmark(const QString& targetDir) {
@@ -17,20 +17,15 @@ QJsonObject runLocalBenchmark(const QString& targetDir) {
     QElapsedTimer timer;
     timer.start();
     uLong crc = crc32(0L, Z_NULL, 0);
-    SHA256_CTX sha;
-    SHA256_Init(&sha);
+    QCryptographicHash sha(QCryptographicHash::Sha256);
     for (int i = 0; i < 32; ++i) {
         crc = crc32(
             crc,
             reinterpret_cast<const Bytef*>(block.constData()),
             static_cast<uInt>(block.size()));
-        SHA256_Update(
-            &sha,
-            block.constData(),
-            static_cast<size_t>(block.size()));
+        sha.addData(block);
     }
-    unsigned char digest[SHA256_DIGEST_LENGTH];
-    SHA256_Final(digest, &sha);
+    (void)sha.result();
     double shaSec = timer.nsecsElapsed() / 1000000000.0;
 
     QString dir =
