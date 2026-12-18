@@ -117,10 +117,6 @@ __pycache__/
 !/.github/workflows/build_windows7.yml
 !/.github/workflows/build_rust_core.yml
 !/.github/workflows/build_cpp.yml
-!/.github/workflows/build_cpp_android.yml
-!/src/android/
-/src/android/*
-!/src/android/AndroidManifest.xml
 
 # Гибридное Rust-ядро (исходники; target/ и бинарники не коммитим)
 !/rust_core/

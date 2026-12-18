@@ -3,6 +3,7 @@
 - `cpp-native-modules-5.0.1`: Split C++ implementation into configuration, network, integrity, GFS, scheduler, cloud, tray, files and i18n modules; CLI and GUI now use the native C++ backup orchestrator.
 - `cpp-full-desktop-android-5.0.2`: Added Qt settings/statistics/operations/analyzer/report dialogs, LAN scanning, single-instance protection, secret isolation in `.env`, operation history, Android manifest and C++ Android build workflow.
 - `cpp-complete-legacy-removal-5.0.3`: Removed Python/Nuitka, Tkinter, Rust, legacy workflows and Python test modules; application, desktop UI, scheduler, network, reports, benchmark, recycle, cloud and Android entry are now C++/Qt with CMake builds.
+- `cpp-desktop-only-5.0.4`: Removed Android build profile and manifest; C++ CI targets Ubuntu and Windows desktop only.
 
 - `rust-hybrid-core-4.41.75`: Added optional native Rust I/O core (`rust_core/`, binary `hgb-core`) with buffered file copy and streaming CRC32 + SHA-256 verification, exposed to Python via `core/rust_bridge.py`. `_copy_file_buffered` in `core/backup.py` uses the native copy with transparent fallback to pure Python on any failure. Windows 10/11, Ubuntu and macOS workflows now build and bundle `hgb-core` (`build_rust_core.yml` adds standalone Rust CI artifacts); Windows 7 x86 and Android keep the Python fallback. Tests: `tests/test_rust_bridge.py`.
 

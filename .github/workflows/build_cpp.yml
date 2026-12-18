@@ -34,6 +34,17 @@ jobs:
       - name: Test
         shell: bash
         run: ctest --test-dir build --output-on-failure
+      - name: Package Ubuntu binary
+        shell: bash
+        run: |
+          mkdir -p release
+          cp build/homegrid-backup-cpp release/homegrid-backup-cpp
+          tar -C release -czf homegrid-backup-cpp-ubuntu-x86_64.tar.gz homegrid-backup-cpp
+      - name: Upload Ubuntu artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: homegrid-backup-cpp-ubuntu-x86_64
+          path: homegrid-backup-cpp-ubuntu-x86_64.tar.gz
 
   build-cpp-windows:
     runs-on: windows-latest
@@ -46,25 +57,31 @@ jobs:
           host: "windows"
           target: "desktop"
           arch: "win64_msvc2019_64"
+      - name: Install native dependencies
+        shell: pwsh
+        run: |
+          & C:\vcpkg\vcpkg.exe install openssl:x64-windows zlib:x64-windows
       - name: Configure
         shell: pwsh
-        run: cmake -S . -B build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env:Qt5_DIR"
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$env:Qt5_DIR" `
+            -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows
       - name: Build
         shell: pwsh
-        run: cmake --build build --parallel 2
+        run: cmake --build build --config Release --parallel 2
       - name: Test
         shell: pwsh
-        run: ctest --test-dir build --output-on-failure
-
-  build-cpp-macos:
-    runs-on: macos-15-intel
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: brew install qt@5 openssl@3 zlib cmake ninja
-      - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt@5)"
-      - name: Build
-        run: cmake --build build --parallel 2
-      - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package Windows binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item build\Release\homegrid-backup-cpp.exe release\homegrid-backup-cpp.exe
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: homegrid-backup-cpp-windows-x64
+          path: release/homegrid-backup-cpp.exe
