@@ -79,6 +79,9 @@ __pycache__/
 !/tests/test_smart_history_phase.py
 !/tests/test_tray_platforms.py
 !/tests/test_local_log_storage.py
+!/tests/cpp/
+/tests/cpp/*
+!/tests/cpp/test_modules.cpp
 
 !/packaging/windows_user_setup.iss
 !/requirements.txt
@@ -113,6 +116,7 @@ __pycache__/
 !/.github/workflows/build_windows10.yml
 !/.github/workflows/build_windows7.yml
 !/.github/workflows/build_rust_core.yml
+!/.github/workflows/build_cpp.yml
 
 # Гибридное Rust-ядро (исходники; target/ и бинарники не коммитим)
 !/rust_core/

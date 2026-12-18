@@ -38,6 +38,12 @@
 #include <thread>
 #include <utility>
 #include <functional>
+#include "AppConfig.h"
+#include "Backup.h"
+#include "Integrity.h"
+#include "I18n.h"
+#include "Files.h"
+#include "Tray.h"
 
 namespace fs = std::filesystem;
 
@@ -309,7 +315,7 @@ struct BackupCallbacks {
     std::function<void(int)> progress;
 };
 
-static bool runBackup(Config& config, const BackupCallbacks& cb, QString* error) {
+static bool runBackupLegacy(Config& config, const BackupCallbacks& cb, QString* error) {
     const QString server = normalizeServer(config.server);
     if (server.isEmpty()) {
         *error = "Server address is required";
@@ -474,6 +480,44 @@ static bool runBackup(Config& config, const BackupCallbacks& cb, QString* error)
     return true;
 }
 
+static bool runBackup(Config& config, const BackupCallbacks& cb, QString* error) {
+    AppConfig cppConfig;
+    cppConfig.server = config.server;
+    cppConfig.loginPin = config.loginPin;
+    cppConfig.editorPin = config.editorPin;
+    cppConfig.sessionToken = config.sessionToken;
+    cppConfig.clientToken = config.clientToken;
+    cppConfig.backupDir = config.backupDir;
+    cppConfig.mirrorDir = config.mirrorDir;
+    cppConfig.localEnabled = config.localEnabled;
+    cppConfig.mirrorEnabled = config.mirrorEnabled;
+    cppConfig.noClean = config.noClean;
+    cppConfig.keepLast = config.keepLast;
+    cppConfig.language = config.language;
+
+    struct CallbackState {
+        const BackupCallbacks* callbacks;
+    };
+    CallbackState state{&cb};
+
+    auto logBridge = [](void* context, const QString& text) {
+        auto* s = static_cast<CallbackState*>(context);
+        s->callbacks->log(text);
+    };
+    auto progressBridge =
+        [](void* context, const BackupProgress& value) {
+            auto* s = static_cast<CallbackState*>(context);
+            s->callbacks->progress(value.percent);
+        };
+
+    bool ok = runCppBackup(cppConfig, &state, logBridge, progressBridge, error);
+    if (ok) {
+        config.server = cppConfig.server;
+        config.sessionToken = cppConfig.sessionToken;
+    }
+    return ok;
+}
+
 class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(Config config)
@@ -548,7 +592,7 @@ static int runCli(Config& config, const QStringList& args) {
     if (args.contains("--verify") && args.size() >= 3) {
         int index = args.indexOf("--verify");
         QString path = args.value(index + 1);
-        VerifyResult r = verifyFile(path);
+        IntegrityResult r = verifyIntegrity(path);
         if (!r.ok) {
             std::cerr << r.error.toStdString() << '\n';
             return 1;
@@ -563,7 +607,7 @@ static int runCli(Config& config, const QStringList& args) {
         int index = args.indexOf("--copy");
         QString src = args.value(index + 1);
         QString dst = args.value(index + 2);
-        if (!copyFileBuffered(src, dst)) {
+        if (!copyBuffered(src, dst)) {
             std::cerr << "Copy failed\n";
             return 1;
         }

@@ -15,6 +15,16 @@ set(CMAKE_AUTOUIC ON)
 
 add_executable(homegrid-backup-cpp
     src/main.cpp
+    src/AppConfig.cpp
+    src/Integrity.cpp
+    src/Network.cpp
+    src/Gfs.cpp
+    src/Scheduler.cpp
+    src/Cloud.cpp
+    src/I18n.cpp
+    src/Files.cpp
+    src/Tray.cpp
+    src/Backup.cpp
 )
 
 target_include_directories(homegrid-backup-cpp PRIVATE src)
@@ -22,3 +32,18 @@ target_link_libraries(homegrid-backup-cpp
     PRIVATE Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network
             OpenSSL::Crypto ZLIB::ZLIB
 )
+
+enable_testing()
+add_executable(homegrid-backup-cpp-tests
+    tests/cpp/test_modules.cpp
+    src/AppConfig.cpp
+    src/Integrity.cpp
+    src/Gfs.cpp
+)
+target_include_directories(homegrid-backup-cpp-tests PRIVATE src)
+target_link_libraries(homegrid-backup-cpp-tests
+    PRIVATE Qt5::Core Qt5::Gui
+            OpenSSL::Crypto ZLIB::ZLIB
+)
+add_test(NAME homegrid_backup_cpp_modules
+         COMMAND homegrid-backup-cpp-tests)
