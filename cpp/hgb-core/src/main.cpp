@@ -16,6 +16,7 @@
 #include "hgb_log.h"
 #include "hgb_sched.h"
 #include "hgb_netutil.h"
+#include "hgb_backup_local.h"
 
 #include <cstdio>
 #include <cstdint>
@@ -367,6 +368,70 @@ int main(int argc, char** argv) {
         const std::string desc = opts.count("--desc") ? opts["--desc"] : "";
         std::printf("{\"ok\":true,\"cmd\":\"net-adapter\",\"kind\":\"%s\"}\n",
                     json_escape(hgb::classify_adapter(name, desc)).c_str());
+        return 0;
+    }
+
+    if (cmd == "archive-order") {
+        const auto order = hgb::archive_format_order(require(opts, cmd, "--pref"),
+                                                     opts.count("--cached") ? opts["--cached"] : "");
+        nlohmann::json j = nlohmann::json::array();
+        for (const auto& f : order) j.push_back(f);
+        std::printf("{\"ok\":true,\"cmd\":\"archive-order\",\"order\":%s}\n", j.dump().c_str());
+        return 0;
+    }
+    if (cmd == "size-ok") {
+        std::vector<hgb::DirEntry> entries;
+        for (const auto& e : nlohmann::json::parse(require(opts, cmd, "--entries"))) {
+            hgb::DirEntry d;
+            d.name = e.value("name", "");
+            d.size = e.value("size", 0ull);
+            d.mtime = e.value("mtime", 0.0);
+            entries.push_back(d);
+        }
+        const bool ok = hgb::archive_size_ok(require(opts, cmd, "--name"),
+                                             std::strtoull(require(opts, cmd, "--size").c_str(), nullptr, 10),
+                                             std::atof(require(opts, cmd, "--abs-mb").c_str()),
+                                             std::atof(require(opts, cmd, "--ratio").c_str()), entries);
+        std::printf("{\"ok\":true,\"cmd\":\"size-ok\",\"accept\":%s}\n", ok ? "true" : "false");
+        return 0;
+    }
+    if (cmd == "rotate-plan") {
+        std::vector<hgb::DirEntry> entries;
+        for (const auto& e : nlohmann::json::parse(require(opts, cmd, "--entries"))) {
+            hgb::DirEntry d;
+            d.name = e.value("name", "");
+            d.path = e.value("path", "");
+            d.size = e.value("size", 0ull);
+            d.mtime_ns = e.value("mtime_ns", 0ll);
+            d.is_file = e.value("is_file", true);
+            entries.push_back(d);
+        }
+        hgb::RotationLimits lim;
+        lim.max_count = std::strtoull(opts.count("--max-count") ? opts["--max-count"].c_str() : "0", nullptr, 10);
+        lim.max_bytes = static_cast<std::uint64_t>(std::atof(opts.count("--max-gb") ? opts["--max-gb"].c_str() : "0") * 1024.0 * 1024.0 * 1024.0);
+        lim.fit_free_space = !opts.count("--fit") || opts["--fit"] != "0";
+        lim.free_bytes = std::strtoull(opts.count("--free") ? opts["--free"].c_str() : "0", nullptr, 10);
+        const auto del = hgb::rotation_plan(entries, opts.count("--keep") ? opts["--keep"] : "", lim);
+        nlohmann::json j = nlohmann::json::array();
+        for (const auto& p : del) j.push_back(p);
+        std::printf("{\"ok\":true,\"cmd\":\"rotate-plan\",\"delete\":%s}\n", j.dump().c_str());
+        return 0;
+    }
+    if (cmd == "lock-acquire") {
+        int busy = 0;
+        const std::string lp = hgb::acquire_dest_lock(require(opts, cmd, "--dir"), busy,
+                                                      opts.count("--tmp") ? opts["--tmp"] : "");
+        if (lp.empty() && busy) {
+            std::printf("{\"ok\":false,\"cmd\":\"lock-acquire\",\"busy_pid\":%d}\n", busy);
+            return 1;
+        }
+        if (lp.empty()) fail(cmd, "no writable lock location");
+        std::printf("{\"ok\":true,\"cmd\":\"lock-acquire\",\"path\":\"%s\"}\n", json_escape(lp).c_str());
+        return 0;
+    }
+    if (cmd == "lock-release") {
+        hgb::release_dest_lock(require(opts, cmd, "--path"));
+        std::printf("{\"ok\":true,\"cmd\":\"lock-release\"}\n");
         return 0;
     }
 

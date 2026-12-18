@@ -743,3 +743,154 @@ class CppNetUtilTest(unittest.TestCase):
         for raw in cases:
             self.assertEqual(_cli('net-internet', '--url', raw)['internet'],
                              self.net._is_internet_server(raw), repr(raw))
+
+
+@unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
+class CppBackupLocalTest(unittest.TestCase):
+    """Compare local backup helpers with core/backup.py on real temp folders."""
+
+    def setUp(self):
+        from unittest import mock
+        sys.path.insert(0, ROOT)
+        from core import backup
+        self.bk = backup
+        self._td = tempfile.TemporaryDirectory()
+        self.td = self._td.name
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def _archive(self, name, size, mtime):
+        path = os.path.join(self.td, name)
+        with open(path, 'wb') as f:
+            f.write(b'x' * size)
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def test_archive_order_matches_python(self):
+        for pref in ['auto', 'zip', 'tar.zst', 'ZIP']:
+            for cached in ['', 'zip', 'tar.zst', 'bogus']:
+                state = {'archive_format': pref, 'srv_fmt': {'base': cached}} if cached else {'archive_format': pref}
+                py_first = self.bk._archive_fmt(state, 'base')
+                out = _cli('archive-order', '--pref', pref, '--cached', cached)
+                self.assertEqual(out['order'][0], py_first, (pref, cached))
+
+    def test_size_check_matches_python(self):
+        from unittest import mock
+
+        class Eng:
+            def __init__(self, st):
+                self.state = st
+            def log(self, *a, **k):
+                pass
+
+        sizes = [(100, 1000), (200, 1000), (300, 1000), (400, 50)]
+        for abs_mb, ratio in [(0, 0), (0, 0.5), (0.001, 0), (0, 0.9)]:
+            tag = f'{abs_mb}-{ratio}'
+            d = os.path.join(self.td, tag)
+            os.makedirs(d)
+            entries = []
+            for i, (mt, sz) in enumerate(sizes[:3]):
+                p = os.path.join(d, f'old{i}.zip')
+                with open(p, 'wb') as f:
+                    f.write(b'x' * sz * 1000)
+                os.utime(p, (mt, mt))
+            new_name = 'new.zip'
+            for new_size in [10, 500 * 1000, 5 * 1000 * 1000]:
+                state = {'stats_min_archive_mb': abs_mb, 'stats_min_ratio': ratio}
+                with mock.patch.object(self.bk, '_desktop_notify'):
+                    py_ok = self.bk._check_archive_size(Eng(state), os.path.join(d, new_name), new_size, None)
+                # Build the same listing C++ receives from the folder.
+                ents = []
+                for n in os.listdir(d):
+                    st = os.stat(os.path.join(d, n))
+                    ents.append({'name': n, 'mtime': st.st_mtime, 'size': st.st_size})
+                out = _cli('size-ok', '--name', new_name, '--size', str(new_size),
+                           '--abs-mb', str(abs_mb), '--ratio', str(ratio), '--entries', json.dumps(ents))
+                self.assertEqual(out['accept'], py_ok, (tag, new_size))
+
+    def test_rotation_matches_python(self):
+        from unittest import mock
+        import shutil as _sh
+
+        class Eng:
+            def __init__(self, st):
+                self.state = st
+                self.msgs = []
+            def log(self, *a, **k):
+                self.msgs.append(a)
+
+        d = os.path.join(self.td, 'dest')
+        os.makedirs(d)
+        specs = [('a.zip', 300, 1), ('b.zip', 200, 2), ('c_KEEP_.zip', 100, 3),
+                 ('d.tar.zst', 400, 4), ('e.zip', 50, 5), ('.hidden.zip', 9, 0), ('f.txt', 99, 6)]
+        for name, sz, mt in specs:
+            p = os.path.join(d, name)
+            with open(p, 'wb') as f:
+                f.write(b'x' * sz)
+            os.utime(p, (mt, mt))
+        keep = os.path.join(d, 'e.zip')
+        free = _sh.disk_usage(d).free
+        for count, gb, fit in [(3, 0, '0'), (0, 0.0000001, '0'), (2, 0, '1'), (0, 0, '1')]:
+            # Reset files for each scenario.
+            for name, sz, mt in specs:
+                p = os.path.join(d, name)
+                if not os.path.exists(p):
+                    with open(p, 'wb') as f:
+                        f.write(b'x' * sz)
+                os.utime(p, (mt, mt))
+            state = {'net_max_archives': count, 'net_max_size_gb': gb, 'net_fit_free_space': fit == '1',
+                     'delete_mode': 'trash'}
+            deleted = []
+            def fake_remove(path, *a, **k):
+                deleted.append(os.path.basename(path))
+                return True
+            eng = Eng(state)
+            with mock.patch('core.files.remove_backup_file', side_effect=fake_remove), \
+                    mock.patch.object(self.bk.shutil, 'disk_usage', return_value=mock.Mock(free=free)):
+                self.bk._rotate_dest_dir(eng, d, keep)
+            py_del = sorted(x for x in deleted if not x.endswith('.sha256'))
+            ents = []
+            for name, sz, mt in specs:
+                st = os.stat(os.path.join(d, name))
+                ents.append({'name': name, 'path': os.path.join(d, name), 'size': st.st_size,
+                             'mtime_ns': st.st_mtime_ns, 'is_file': True})
+            # Python ignores dot-files and non-archive names; C++ planner does the same filtering.
+            args = ['rotate-plan', '--keep', keep, '--max-count', str(count), '--max-gb', str(gb),
+                    '--fit', '1' if fit == '1' else '0', '--free', str(free), '--entries', json.dumps(ents)]
+            p = subprocess.run([BIN, *args], capture_output=True, text=True, timeout=60)
+            cpp_del = sorted(os.path.basename(x) for x in json.loads(p.stdout)['delete'])
+            self.assertEqual(cpp_del, py_del, (count, gb, fit))
+
+    def test_dest_lock_matches_python_behaviour(self):
+        d = os.path.join(self.td, 'lockdir')
+        # Live foreign PID + fresh timestamp -> busy (Python raises RuntimeError).
+        os.makedirs(d)
+        lp = os.path.join(d, '.hgb.lock')
+        # Parent process: alive and not this process, so Python treats it as a live foreign lock.
+        with open(lp, 'w') as f:
+            json.dump({'pid': os.getppid(), 'ts': __import__('time').time()}, f)
+        import core.backup as bk
+        with self.assertRaises(RuntimeError):
+            bk._acquire_dest_lock(d)
+        p = subprocess.run([BIN, 'lock-acquire', '--dir', d, '--tmp', self.td],
+                           capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(json.loads(p.stdout.strip().splitlines()[-1])['busy_pid'], os.getppid())
+        # Stale timestamp (> 4 h) -> lock is taken over.
+        with open(lp, 'w') as f:
+            json.dump({'pid': os.getppid(), 'ts': __import__('time').time() - 20000}, f)
+        out = _cli('lock-acquire', '--dir', d, '--tmp', self.td)
+        self.assertEqual(out['path'], lp)
+        _cli('lock-release', '--path', lp)
+        self.assertFalse(os.path.exists(lp))
+        # Dead PID -> lock is taken over, and Python does the same.
+        with open(lp, 'w') as f:
+            json.dump({'pid': 4194000, 'ts': __import__('time').time()}, f)
+        out = _cli('lock-acquire', '--dir', d, '--tmp', self.td)
+        self.assertEqual(out['path'], lp)
+        # The C++ run has exited, so its lock is stale for Python too: Python takes it over.
+        lp2 = bk._acquire_dest_lock(d)
+        self.assertEqual(lp2, lp)
+        bk._release_dest_lock(lp2)
+        self.assertFalse(os.path.exists(lp))
