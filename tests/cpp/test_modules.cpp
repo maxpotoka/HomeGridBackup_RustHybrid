@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QTemporaryDir>
+#include <iostream>
 
 int main(int argc, char* argv[]) {
     QCoreApplication app(argc, argv);
@@ -15,7 +16,9 @@ int main(int argc, char* argv[]) {
     file.write("abc");
     file.close();
 
+    std::cerr << "test: before integrity" << std::endl;
     IntegrityResult result = verifyIntegrity(path);
+    std::cerr << "test: after integrity" << std::endl;
     if (!result.ok) return 3;
     if (result.bytes != 3) return 4;
     if (result.crc32 != "352441c2") return 5;
