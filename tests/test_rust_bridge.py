@@ -115,6 +115,7 @@ class RustBridgeTest(unittest.TestCase):
         fake = os.path.join(td, 'hgb-core.exe')
         with open(fake, 'wb') as f:
             f.write(b'not a real executable')
+        os.chmod(fake, 0o755)
         os.environ['HGB_RUST_CORE'] = fake
         os.environ.pop('HGB_DISABLE_RUST_CORE', None)
         RB.reset_cache()
