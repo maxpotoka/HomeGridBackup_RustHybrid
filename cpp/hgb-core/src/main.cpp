@@ -15,6 +15,7 @@
 #include "hgb_i18n.h"
 #include "hgb_log.h"
 #include "hgb_sched.h"
+#include "hgb_netutil.h"
 
 #include <cstdio>
 #include <cstdint>
@@ -337,6 +338,35 @@ int main(int argc, char** argv) {
             fail(cmd, "unknown --kind: " + kind);
         }
         std::printf("{\"ok\":true,\"cmd\":\"sched-build\",\"text\":\"%s\"}\n", json_escape(out).c_str());
+        return 0;
+    }
+
+    if (cmd == "net-norm" || cmd == "net-origin" || cmd == "net-internet") {
+        const std::string url = require(opts, cmd, "--url");
+        if (cmd == "net-norm") {
+            const auto res = hgb::normalize_server_url(url);
+            std::printf("{\"ok\":true,\"cmd\":\"net-norm\",\"url\":\"%s\",\"skip\":%s}\n",
+                        json_escape(res.first).c_str(), res.second ? "true" : "false");
+        } else if (cmd == "net-origin") {
+            std::printf("{\"ok\":true,\"cmd\":\"net-origin\",\"key\":\"%s\"}\n",
+                        json_escape(hgb::origin_key(url)).c_str());
+        } else {
+            std::printf("{\"ok\":true,\"cmd\":\"net-internet\",\"internet\":%s}\n",
+                        hgb::is_internet_server(url) ? "true" : "false");
+        }
+        return 0;
+    }
+    if (cmd == "net-speed") {
+        const double mbps = std::atof(require(opts, cmd, "--mbps").c_str());
+        std::printf("{\"ok\":true,\"cmd\":\"net-speed\",\"text\":\"%s\"}\n",
+                    json_escape(hgb::fmt_link_speed(mbps)).c_str());
+        return 0;
+    }
+    if (cmd == "net-adapter") {
+        const std::string name = require(opts, cmd, "--name");
+        const std::string desc = opts.count("--desc") ? opts["--desc"] : "";
+        std::printf("{\"ok\":true,\"cmd\":\"net-adapter\",\"kind\":\"%s\"}\n",
+                    json_escape(hgb::classify_adapter(name, desc)).c_str());
         return 0;
     }
 

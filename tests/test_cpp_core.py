@@ -689,3 +689,57 @@ class CppSchedulerTextTest(unittest.TestCase):
             else:
                 self.assertTrue(out['ok'], repr(t))
                 self.assertEqual((out['hh'], out['mm']), (py_hh, py_mm), repr(t))
+
+
+@unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
+class CppNetUtilTest(unittest.TestCase):
+    """Compare pure network helpers with core/network.py."""
+
+    def setUp(self):
+        sys.path.insert(0, ROOT)
+        from core import network
+        self.net = network
+
+    def test_normalize_server_url(self):
+        cases = [
+            '', '   ', '!', '  192.168.1.5  ', '192.168.1.5!', 'http://10.0.0.2:8080/', 'https://h.example.com/',
+            'example.com', 'example.com:9000', 'localhost', 'localhost:8080', 'myhost', 'myhost:1234',
+            'https://myhost', 'https://myhost:443', 'HTTP://MixedCase.Net:81/x/y', 'anyk.homerdiid',
+            'http://anyk.homerdiid', 'https://anyk.homerdiid/', 'host.lan:0', 'host.lan:70000', 'host.lan:80a',
+            '192.168.0.1', 'http://192.168.0.1', 'https://192.168.0.1', 'example.com:', 'user@example.com:99',
+        ]
+        for raw in cases:
+            py_url, py_skip = self.net.normalize_server_url(raw)
+            out = _cli('net-norm', '--url', raw)
+            self.assertEqual((out['url'], out['skip']), (py_url, py_skip), repr(raw))
+
+    def test_origin_key(self):
+        cases = ['', 'http://a.b/x', 'HTTPS://A.B', 'https://a.b:8443/p', 'a.b:81', 'http://[::1]:90/']
+        for raw in cases:
+            self.assertEqual(_cli('net-origin', '--url', raw)['key'], self.net._origin_key(raw), repr(raw))
+
+    def test_link_speed(self):
+        for v in [0, -5, 10, 100, 999.4, 999.5, 1000, 2500, 2000.0, 10000, 2499.5]:
+            self.assertEqual(_cli('net-speed', '--mbps', str(v))['text'],
+                             self.net._fmt_link_speed(v), v)
+
+    def test_adapter_classes(self):
+        cases = [
+            ('eth0', ''), ('wlan0', ''), ('tun0', ''), ('docker0', ''), ('enp3s0', ''), ('lo', ''),
+            ('Intel(R) Wi-Fi 6 AX201', 'Wireless adapter'), ('Realtek PCIe GbE', 'Ethernet'),
+            ('vEthernet (WSL)', 'Hyper-V'), ('WireGuard Tunnel', 'VPN'), ('Bluetooth', 'PAN'), ('',''),
+        ]
+        for name, desc in cases:
+            self.assertEqual(_cli('net-adapter', '--name', name, '--desc', desc)['kind'],
+                             self.net._classify_adapter(name, desc), (name, desc))
+
+    def test_internet_server(self):
+        cases = [
+            '', 'localhost', 'http://localhost:8080', 'nas.local', 'box.lan/', 'srv.home!', 'srv.internal',
+            '10.1.2.3', '192.168.0.9', '172.20.1.1', '127.0.0.1', '169.254.1.1', '224.0.0.1', '240.0.0.1',
+            '8.8.8.8', '203.0.113.5', '198.51.100.7', 'example.com', 'http://example.com:8080/x!/',
+            'plainname', '255.255.255.255', '1.1.1.1',
+        ]
+        for raw in cases:
+            self.assertEqual(_cli('net-internet', '--url', raw)['internet'],
+                             self.net._is_internet_server(raw), repr(raw))
