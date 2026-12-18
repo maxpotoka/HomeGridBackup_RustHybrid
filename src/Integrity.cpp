@@ -2,11 +2,11 @@
 
 #include <QCryptographicHash>
 #include <QFile>
-#include <cstdio>
+#include <iostream>
 #include <zlib.h>
 
 void verifyIntegrity(const QString& path, IntegrityResult& r) {
-    std::fprintf(stderr, "integrity: begin\n");
+    std::cerr << "integrity: begin" << std::endl;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         r.error = "Cannot open " + path;
