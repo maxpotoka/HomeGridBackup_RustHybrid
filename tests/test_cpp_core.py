@@ -249,5 +249,54 @@ class CppFilesHelpersTest(unittest.TestCase):
             self.assertEqual(out['text'], files.pretty_phase(phase), phase)
 
 
+@unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
+class CppI18nTest(unittest.TestCase):
+    """Compare the C++ tr() with core/i18n.py tr() on the real translation tables."""
+
+    @classmethod
+    def setUpClass(cls):
+        import sys
+        sys.path.insert(0, ROOT)
+        from core import i18n
+        cls.i18n = i18n
+
+    def _check(self, text, lang):
+        out = _cli('i18n-tr', '--lang', lang, '--text', text)
+        self.assertEqual(out['text'], self.i18n.tr(text, lang), f'{lang}: {text!r}')
+
+    def test_all_exact_keys(self):
+        i18n = self.i18n
+        for key in i18n.EN_EXACT:
+            self._check(key, 'en')
+        for key in i18n.UK_EXACT:
+            self._check(key, 'uk')
+
+    def test_substring_keys_inside_sentences(self):
+        i18n = self.i18n
+        # EN_SUBSTR pairs are (uk, en): Ukrainian keys for lang en, English keys for lang uk.
+        for uk, en in i18n.EN_SUBSTR:
+            self._check(f'Статус: {uk} (ok)', 'en')
+            self._check(f'Status: {en} (ok)', 'uk')
+
+    def test_time_units_and_seconds_rules(self):
+        samples = ['2 хв 5.3 с', '12 с', 'Час: 45 с.', '3 с|x', '7 с)', '1 с', '4 с',
+                   '10 хв 1 с', 'ab 9 с, c', '9с', '2 хв 5 сек']
+        for text in samples:
+            self._check(text, 'en')
+            self._check(text, 'uk')
+
+    def test_emoji_prefix_is_stripped_on_linux(self):
+        for text in ('🧹 Clean old backups in silent mode (GFS)', '▶ Запустити резервне копіювання',
+                     '🔌 Підключити та створити копію'):
+            self._check(text, 'en')
+            self._check(text, 'uk')
+
+    def test_unknown_text_passes_through(self):
+        self._check('Something not in any table 123', 'en')
+        self._check('Щось, чого немає в таблицях', 'uk')
+
+
+
+
 if __name__ == '__main__':
     unittest.main()

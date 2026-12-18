@@ -93,7 +93,7 @@ def _tr_cached(raw_s,lang):
 	if A in EN_EXACT:return EN_EXACT[A]
 	B,C=_get_substr_engine('en')
 	if B:A=B.sub(lambda m:C[m.group(0)],A)
-	A=re.sub(r'(\d+)\s*\u0445\u0432\s*([\d.]+)\s*\u0441(?![\u0430-\u044f\u0456\u0457\u0454\u0491A-Za-z])','\1m \2s',A);A=re.sub(r'(?<=\d)\s*\u0441(?=(?:\s|$|\)|\.|,|\|))',' s',A);return A
+	A=re.sub(r'(\d+)\s*\u0445\u0432\s*([\d.]+)\s*\u0441(?![\u0430-\u044f\u0456\u0457\u0454\u0491A-Za-z])',r'\1m \2s',A);A=re.sub(r'(?<=\d)\s*\u0441(?=(?:\s|$|\)|\.|,|\|))',' s',A);return A
 def tr(text,lang='en'):
 	A=text
 	if not A:return A

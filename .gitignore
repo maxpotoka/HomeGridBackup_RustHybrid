@@ -38,6 +38,16 @@ __pycache__/
 !/cpp/hgb-core/src/
 !/cpp/hgb-core/src/hgb_core.cpp
 !/cpp/hgb-core/src/main.cpp
+!/cpp/hgb-core/src/hgb_gfs.cpp
+!/cpp/hgb-core/src/hgb_files.cpp
+!/cpp/hgb-core/src/hgb_i18n.cpp
+!/cpp/hgb-core/src/i18n_tables.inc
+!/cpp/hgb-core/include/hgb_gfs.h
+!/cpp/hgb-core/include/hgb_files.h
+!/cpp/hgb-core/include/hgb_i18n.h
+!/tools/
+/tools/*
+!/tools/gen_i18n_cpp.py
 
 # 4) точечно разрешаем файлы из списка
 !/build_x86.bat

@@ -10,6 +10,7 @@
 #include "hgb_core.h"
 #include "hgb_files.h"
 #include "hgb_gfs.h"
+#include "hgb_i18n.h"
 
 #include <cstdio>
 #include <cstdint>
@@ -29,6 +30,7 @@ void print_usage() {
     std::puts("  hgb-core files-parse --name NAME --mtime-ns NS");
     std::puts("  hgb-core format-duration --sec SEC [--lang uk|en]");
     std::puts("  hgb-core pretty-phase --phase PHASE");
+    std::puts("  hgb-core i18n-tr --lang uk|en --text TEXT");
     std::puts("  hgb-core --version | --help");
 }
 
@@ -41,7 +43,14 @@ std::string json_escape(const std::string& s) {
             case '\n': out += "\\n"; break;
             case '\r': out += "\\r"; break;
             case '\t': out += "\\t"; break;
-            default: out.push_back(c);
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
+                    out += buf;
+                } else {
+                    out.push_back(c);
+                }
         }
     }
     return out;
@@ -169,6 +178,14 @@ int main(int argc, char** argv) {
         const std::string phase = require(opts, cmd, "--phase");
         std::printf("{\"ok\":true,\"cmd\":\"pretty-phase\",\"text\":\"%s\"}\n",
                     json_escape(hgb::pretty_phase(phase)).c_str());
+        return 0;
+    }
+
+    if (cmd == "i18n-tr") {
+        const std::string lang = opts.count("--lang") ? opts["--lang"] : "en";
+        const std::string text = opts.count("--text") ? opts["--text"] : "";
+        std::printf("{\"ok\":true,\"cmd\":\"i18n-tr\",\"text\":\"%s\"}\n",
+                    json_escape(hgb::tr(text, lang)).c_str());
         return 0;
     }
 
