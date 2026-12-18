@@ -1,0 +1,122 @@
+// hgb-core CLI (C++ port). Same protocol as the Rust binary:
+// every invocation prints exactly one JSON line to stdout.
+// Success -> exit 0, {"ok":true,...}. Failure -> exit 1, {"ok":false,"cmd":...,"error":...}.
+//
+//   hgb-core copy   --src PATH --dst PATH [--buf-size BYTES]
+//   hgb-core verify --path PATH [--buf-size BYTES]
+//   hgb-core --version | --help
+
+#include "hgb_core.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace {
+
+void print_usage() {
+    std::puts("hgb-core - native I/O core for HomeGrid Backup");
+    std::puts("usage:");
+    std::puts("  hgb-core copy   --src PATH --dst PATH [--buf-size BYTES]");
+    std::puts("  hgb-core verify --path PATH [--buf-size BYTES]");
+    std::puts("  hgb-core --version | --help");
+}
+
+std::string json_escape(const std::string& s) {
+    std::string out;
+    for (char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default: out.push_back(c);
+        }
+    }
+    return out;
+}
+
+[[noreturn]] void fail(const std::string& cmd, const std::string& msg) {
+    std::printf("{\"ok\":false,\"cmd\":\"%s\",\"error\":\"%s\"}\n",
+                json_escape(cmd).c_str(), json_escape(msg).c_str());
+    std::exit(1);
+}
+
+std::map<std::string, std::string> parse_opts(int argc, char** argv, int start) {
+    std::map<std::string, std::string> opts;
+    for (int i = start; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg.rfind("--", 0) != 0) fail("parse", "unexpected argument: " + arg);
+        auto eq = arg.find('=');
+        if (eq != std::string::npos) {
+            opts[arg.substr(0, eq)] = arg.substr(eq + 1);
+        } else {
+            if (i + 1 >= argc) fail("parse", "missing value for " + arg);
+            opts[arg] = argv[++i];
+        }
+    }
+    return opts;
+}
+
+std::size_t parse_buf_size(const std::map<std::string, std::string>& opts) {
+    auto it = opts.find("--buf-size");
+    if (it == opts.end()) return 0;
+    char* end = nullptr;
+    unsigned long long n = std::strtoull(it->second.c_str(), &end, 10);
+    if (end == it->second.c_str() || *end != '\0' || n == 0)
+        fail("parse", "invalid --buf-size: " + it->second);
+    return static_cast<std::size_t>(n);
+}
+
+std::string require(const std::map<std::string, std::string>& opts,
+                    const std::string& cmd, const std::string& key) {
+    auto it = opts.find(key);
+    if (it == opts.end()) fail(cmd, "missing " + key);
+    return it->second;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        print_usage();
+        return 0;
+    }
+    const std::string cmd = argv[1];
+    if (cmd == "--help" || cmd == "-h" || cmd == "help") {
+        print_usage();
+        return 0;
+    }
+    if (cmd == "--version" || cmd == "-V") {
+        std::puts("hgb-core 0.1.0");
+        return 0;
+    }
+
+    auto opts = parse_opts(argc, argv, 2);
+    std::string err;
+
+    if (cmd == "copy") {
+        const std::string src = require(opts, cmd, "--src");
+        const std::string dst = require(opts, cmd, "--dst");
+        hgb::CopyReport r;
+        if (!hgb::copy_file(src, dst, parse_buf_size(opts), r, err)) fail(cmd, err);
+        std::printf("{\"ok\":true,\"cmd\":\"copy\",\"bytes\":%llu,\"elapsed_sec\":%.6f,\"buf_size\":%zu}\n",
+                    static_cast<unsigned long long>(r.bytes), r.elapsed_sec, r.buf_size);
+        return 0;
+    }
+    if (cmd == "verify") {
+        const std::string path = require(opts, cmd, "--path");
+        hgb::VerifyReport r;
+        if (!hgb::verify_file(path, parse_buf_size(opts), r, err)) fail(cmd, err);
+        std::printf("{\"ok\":true,\"cmd\":\"verify\",\"path\":\"%s\",\"bytes\":%llu,\"crc32\":\"%s\","
+                    "\"sha256\":\"%s\",\"elapsed_sec\":%.6f,\"buf_size\":%zu}\n",
+                    json_escape(r.path).c_str(), static_cast<unsigned long long>(r.bytes),
+                    r.crc32_hex.c_str(), r.sha256_hex.c_str(), r.elapsed_sec, r.buf_size);
+        return 0;
+    }
+
+    fail(cmd, "unknown command: " + cmd);
+}

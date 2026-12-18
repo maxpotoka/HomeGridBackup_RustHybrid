@@ -27,6 +27,17 @@ __pycache__/
 /tests/*
 !/packaging/
 /packaging/*
+!/cpp/
+/cpp/*
+!/cpp/hgb-core/
+/cpp/hgb-core/*
+!/cpp/hgb-core/CMakeLists.txt
+!/cpp/hgb-core/README.md
+!/cpp/hgb-core/include/
+!/cpp/hgb-core/include/hgb_core.h
+!/cpp/hgb-core/src/
+!/cpp/hgb-core/src/hgb_core.cpp
+!/cpp/hgb-core/src/main.cpp
 
 # 4) точечно разрешаем файлы из списка
 !/build_x86.bat
@@ -79,6 +90,7 @@ __pycache__/
 !/tests/test_smart_history_phase.py
 !/tests/test_tray_platforms.py
 !/tests/test_local_log_storage.py
+!/tests/test_cpp_core.py
 
 !/packaging/windows_user_setup.iss
 !/requirements.txt
@@ -128,3 +140,4 @@ config.json
 .env
 *.log
 crash.log
+cpp/hgb-core/build/
