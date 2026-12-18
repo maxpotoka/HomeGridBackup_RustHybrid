@@ -483,3 +483,97 @@ class CppSecretsTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
+class CppLogTest(unittest.TestCase):
+    """Compare the C++ log helpers with core/config.py."""
+
+    def setUp(self):
+        import sys
+        sys.path.insert(0, ROOT)
+        from core import config
+        self.cfg = config
+        self._td = tempfile.TemporaryDirectory()
+        self.td = self._td.name
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def _file(self, name, data: bytes):
+        path = os.path.join(self.td, name)
+        with open(path, 'wb') as f:
+            f.write(data)
+        return path
+
+    def test_clean_text(self):
+        samples = [
+            'plain text',
+            'tab\tand\nnewline',
+            'inside\x01ctl\x7fdel',
+            'юникод ✓ — ок \u00a0nbsp',
+            'x' * 4100,
+            'a' * 4010 + '\nb' * 3 + '\n' + 'c' * 4001,
+        ]
+        for s in samples:
+            out = _cli('log-clean', '--text', s)
+            self.assertEqual(out['text'], self.cfg._clean_log_text(s), repr(s[:40]))
+
+    def test_sanitize_bytes(self):
+        samples = [
+            b'[2026-01-01 00:00:00] ok\r\n[2026-01-01 00:00:01] line\x00two\nnot a prefix\n',
+            b'[ok] one\n[bad' + bytes([0xff, 0xfe]) + b'] two\n[three] \xe2\x80\x94 dash\n',
+            b'\xef\xbb\xbf[a] bom\n[' + b'x' * 50 + b'] too long\n[b]\x0bvt\x1cfs\n',
+            b'',
+        ]
+        for raw in samples:
+            path = self._file('s.log', raw)
+            for req in (True, False):
+                out = subprocess.run(
+                    [BIN, 'log-sanitize', '--path', path, '--require-prefix', '1' if req else '0'],
+                    capture_output=True, text=True, timeout=60)
+                got = json.loads(out.stdout.strip().splitlines()[-1])['text']
+                self.assertEqual(got, self.cfg._sanitize_log_text(raw, req), repr(raw[:30]))
+
+    def test_corrupt_detection(self):
+        samples = [
+            b'[ok] fine\n',
+            b'\n\n  [ok]\n',
+            b'\xef\xbb\xbf\r\n [ok]',
+            b'no prefix here\n',
+            b'[a]\x00b',
+            b'[a]\xff',
+            b'\x01[a]',
+            b'',
+            b'   \n\t',
+        ]
+        for raw in samples:
+            path = self._file('c.log', raw)
+            out = subprocess.run([BIN, 'log-corrupt', '--path', path],
+                                 capture_output=True, text=True, timeout=60)
+            got = json.loads(out.stdout.strip().splitlines()[-1])['corrupt']
+            self.assertEqual(got, self.cfg._log_looks_corrupt(raw), repr(raw))
+
+    def test_write_and_trim_match_python(self):
+        import re
+        py_dir = os.path.join(self.td, 'py')
+        cpp_dir = os.path.join(self.td, 'cpp')
+        # Lines of varying size, enough to pass the 100 KiB cap several times.
+        lines = [f'line {i} ' + ('ж' * (i % 37)) + 'z' * (i % 500) for i in range(1200)]
+        for text in lines:
+            self.cfg.write_file_log(text, target_dir=py_dir, mirror_dir=None)
+            out = subprocess.run(
+                [BIN, 'log-write', '--dir', cpp_dir, '--text', text, '--ts', '2026-01-01 00:00:00'],
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(json.loads(out.stdout.strip().splitlines()[-1])['ok'], True)
+
+        def strip_ts(path):
+            with open(path, encoding='utf-8') as f:
+                return [re.sub(r'^\[[^\]]*\] ', '', ln) for ln in f.read().splitlines()]
+
+        py_file = os.path.join(py_dir, 'backup.log')
+        cpp_file = os.path.join(cpp_dir, 'backup.log')
+        self.assertLessEqual(os.path.getsize(cpp_file), self.cfg._LOG_MAX_BYTES)
+        self.assertEqual(strip_ts(cpp_file)[-1], strip_ts(py_file)[-1])
+        self.assertEqual(len(strip_ts(cpp_file)), len(strip_ts(py_file)))
+        self.assertEqual(strip_ts(cpp_file), strip_ts(py_file))

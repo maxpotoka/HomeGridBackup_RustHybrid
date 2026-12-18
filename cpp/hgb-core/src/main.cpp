@@ -13,10 +13,12 @@
 #include "hgb_secrets.h"
 #include "hgb_gfs.h"
 #include "hgb_i18n.h"
+#include "hgb_log.h"
 
 #include <cstdio>
 #include <cstdint>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <cstdlib>
 #include <map>
@@ -256,6 +258,42 @@ int main(int argc, char** argv) {
         const std::string url = require(opts, cmd, "--url");
         std::printf("{\"ok\":true,\"cmd\":\"norm-srv-key\",\"key\":\"%s\"}\n",
                     json_escape(hgb::norm_srv_key(url)).c_str());
+        return 0;
+    }
+
+    if (cmd == "log-clean") {
+        const std::string text = require(opts, cmd, "--text");
+        std::printf("{\"ok\":true,\"cmd\":\"log-clean\",\"text\":\"%s\"}\n",
+                    json_escape(hgb::clean_log_text(text)).c_str());
+        return 0;
+    }
+    if (cmd == "log-sanitize") {
+        // --path reads raw bytes from a file; --require-prefix 0 disables the prefix filter.
+        const std::string path = require(opts, cmd, "--path");
+        std::ifstream in(path, std::ios::binary);
+        if (!in) fail(cmd, "cannot open: " + path);
+        std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const bool req = opts.count("--require-prefix") == 0 || opts.at("--require-prefix") != "0";
+        std::printf("{\"ok\":true,\"cmd\":\"log-sanitize\",\"text\":\"%s\"}\n",
+                    json_escape(hgb::sanitize_log_text(raw, req)).c_str());
+        return 0;
+    }
+    if (cmd == "log-corrupt") {
+        const std::string path = require(opts, cmd, "--path");
+        std::ifstream in(path, std::ios::binary);
+        if (!in) fail(cmd, "cannot open: " + path);
+        std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::printf("{\"ok\":true,\"cmd\":\"log-corrupt\",\"corrupt\":%s}\n",
+                    hgb::log_looks_corrupt(raw) ? "true" : "false");
+        return 0;
+    }
+    if (cmd == "log-write") {
+        const std::string dir = require(opts, cmd, "--dir");
+        const std::string text = require(opts, cmd, "--text");
+        const std::string ts = require(opts, cmd, "--ts");
+        std::string err;
+        if (!hgb::write_file_log(dir, text, ts, err)) fail(cmd, err);
+        std::printf("{\"ok\":true,\"cmd\":\"log-write\"}\n");
         return 0;
     }
 
