@@ -17,7 +17,8 @@ int main(int argc, char* argv[]) {
     file.close();
 
     std::cerr << "test: before integrity" << std::endl;
-    IntegrityResult result = verifyIntegrity(path);
+    IntegrityResult result;
+    verifyIntegrity(path, result);
     std::cerr << "test: after integrity" << std::endl;
     if (!result.ok) return 3;
     if (result.bytes != 3) return 4;
@@ -28,7 +29,8 @@ int main(int argc, char* argv[]) {
 
     QString copyPath = dir.filePath("abc-copy.txt");
     if (!copyBuffered(path, copyPath)) return 7;
-    IntegrityResult copyResult = verifyIntegrity(copyPath);
+    IntegrityResult copyResult;
+    verifyIntegrity(copyPath, copyResult);
     if (!copyResult.ok || copyResult.sha256 != result.sha256) return 8;
     return 0;
 }

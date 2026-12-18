@@ -11,6 +11,6 @@ struct IntegrityResult {
     QString error;
 };
 
-IntegrityResult verifyIntegrity(const QString& path);
+void verifyIntegrity(const QString& path, IntegrityResult& result);
 bool copyBuffered(const QString& source, const QString& destination,
                   quint64 bufferBytes = 1024 * 1024);

@@ -660,7 +660,8 @@ static int runCli(Config& config, const QStringList& args) {
     if (args.contains("--verify") && args.size() >= 3) {
         int index = args.indexOf("--verify");
         QString path = args.value(index + 1);
-        IntegrityResult r = verifyIntegrity(path);
+        IntegrityResult r;
+        verifyIntegrity(path, r);
         if (!r.ok) {
             std::cerr << r.error.toStdString() << '\n';
             return 1;

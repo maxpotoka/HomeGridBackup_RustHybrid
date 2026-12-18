@@ -5,13 +5,12 @@
 #include <cstdio>
 #include <zlib.h>
 
-IntegrityResult verifyIntegrity(const QString& path) {
+void verifyIntegrity(const QString& path, IntegrityResult& r) {
     std::fprintf(stderr, "integrity: begin\n");
-    IntegrityResult r;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         r.error = "Cannot open " + path;
-        return r;
+        return;
     }
     std::fprintf(stderr, "integrity: file opened\n");
 
@@ -44,7 +43,6 @@ IntegrityResult verifyIntegrity(const QString& path) {
                   .toLower();
     r.sha256 = digest.toHex();
     std::fprintf(stderr, "integrity: result built\n");
-    return r;
 }
 
 bool copyBuffered(const QString& source, const QString& destination,
