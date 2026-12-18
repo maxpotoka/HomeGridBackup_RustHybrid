@@ -32,7 +32,6 @@ try:
 except Exception:0
 try:import faulthandler;_crash_dir=os.path.join(os.path.expanduser('~'),'.backup_hgm');os.makedirs(_crash_dir,mode=0o700,exist_ok=_A);_crash_fp=open(os.path.join(_crash_dir,'crash.log'),'a',encoding='utf-8');faulthandler.enable(_crash_fp)
 except Exception:0
-from core.config import IS_ANDROID
 from core.scheduler import is_compiled_app
 _APP_MUTEX=None
 _SHOW_EVENT_NAME='Global\\HomeGridBackup_ShowWindow_v1'
@@ -60,7 +59,7 @@ if not _IS_PY_CONSOLE_LAUNCHER:
 				sys.stderr.write('[HomeGrid Backup] Another instance is already running; activating existing window.\n')
 				os._exit(0)
 		except Exception:0
-if not is_compiled_app()and not IS_ANDROID:
+if not is_compiled_app():
 	_missing_pkgs=[]
 	_chk_list=[(_C,_C),('PIL','pillow'),('zstandard','zstandard')]+([('tkinter','tkinter')]if not any(a.lower()in('--cli','--console','-c','/console','--silent','-s','/silent','/s','--hidden','--background','/hidden','/h')for a in sys.argv[1:])else[])
 	for(_mod,_pkg)in _chk_list:

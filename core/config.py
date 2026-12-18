@@ -320,9 +320,7 @@ if IS_WSL:
 SCRIPT_VER='4.41.75'
 BUILD_DATE='18.12.2026 10:09'
 DEFAULT_TOK='pK5hquN9wdrSgIr55FR0WyL16qnpC_cEf1Y6jUjyd14'
-IS_ANDROID='ANDROID_ARGUMENT'in os.environ or'ANDROID_ROOT'in os.environ or os.path.exists('/system/build.prop')
-if IS_ANDROID:_and_dl='/storage/emulated/0/Download';_and_base=_and_dl if os.path.isdir(_and_dl)else os.path.expanduser('~');DEFAULT_BACKUP_DIR=os.path.join(_and_base,_q);SECURE_DIR=os.path.join(os.path.expanduser('~'),_AJ)
-else:DEFAULT_BACKUP_DIR=os.path.join(os.path.expanduser('~'),_q);SECURE_DIR=os.path.join(os.path.expanduser('~'),_AJ)
+DEFAULT_BACKUP_DIR=os.path.join(os.path.expanduser('~'),_q);SECURE_DIR=os.path.join(os.path.expanduser('~'),_AJ)
 _SRC_ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_DIR=os.path.dirname(os.path.abspath(sys.executable))if getattr(sys,'frozen',False)else _SRC_ROOT
 if not os.access(APP_DIR,os.W_OK):APP_DIR=SECURE_DIR
@@ -335,8 +333,8 @@ GUI_MODE=any(A in('--gui','/gui')for A in ARGS_LOW)
 HIDDEN_MODE=any(A in(_w,'--background','/hidden','/h')for A in ARGS_LOW)
 SILENT_MODE=HIDDEN_MODE or any(A in('--silent','-s','/silent','/s')for A in ARGS_LOW)
 CLI_MODE=any(A in('--cli','--console','-c','/console')for A in ARGS_LOW)
-IS_LINUX_NATIVE=sys.platform.startswith(_u)and not IS_WSL and not IS_ANDROID
-HAS_DISPLAY=IS_WINDOWS or IS_MAC or IS_ANDROID or bool(os.environ.get('DISPLAY')or os.environ.get('WAYLAND_DISPLAY'))
+IS_LINUX_NATIVE=sys.platform.startswith(_u)and not IS_WSL
+HAS_DISPLAY=IS_WINDOWS or IS_MAC or bool(os.environ.get('DISPLAY')or os.environ.get('WAYLAND_DISPLAY'))
 GUI_EXPLICIT=GUI_MODE
 if HAS_DISPLAY and not(SILENT_MODE or CLI_MODE or HIDDEN_MODE):GUI_MODE=_A
 AUTO_CLI_FALLBACK=_B
@@ -393,11 +391,6 @@ def get_fast_sysinfo():
 				if H.isdigit()and int(H)>=22000 and U in G:G=G.replace(U,'Windows 11')
 				a=f" {I}"if I else'';B=f"{G}{a} (Build {H})"
 		except Exception:0
-	elif IS_ANDROID:
-		try:
-			import subprocess as F;b=F.check_output([K,'ro.build.version.release'],timeout=.4).decode().strip();c=F.check_output([K,'ro.build.version.sdk'],timeout=.4).decode().strip();O=F.check_output([K,'ro.product.model'],timeout=.4).decode().strip();B=f"Android {b} (API {c})"
-			if O:A=f"{O} ({platform.machine()})"
-		except Exception:B='Android OS'
 	elif sys.platform==_v:
 		J=platform.mac_ver()[0]if platform.mac_ver()else'';P={'15':'Sequoia','14':'Sonoma','13':'Ventura','12':'Monterey','11':'Big Sur'};Q=J.split('.')[0]if J else'';d=f" ({P[Q]})"if Q in P else'';B=f"macOS {J}{d}"
 		try:
@@ -459,7 +452,6 @@ _LOG_MIRROR_THREAD=[_S]
 _LOG_MAINT_LOCK=threading.Lock()
 _LOG_MAINT_DONE=set()
 def get_local_logs_dir():
-	if IS_ANDROID:return os.path.join(DEFAULT_BACKUP_DIR,'logs')
 	if IS_WINDOWS:return os.path.join(os.environ.get('LOCALAPPDATA')or os.path.join(os.path.expanduser('~'),'AppData','Local'),'HomeGridBackup','logs')
 	if IS_MAC:return os.path.join(os.path.expanduser('~'),'Library','Logs','HomeGridBackup')
 	return os.path.join(os.environ.get('XDG_STATE_HOME')or os.path.join(os.path.expanduser('~'),'.local','state'),'HomeGridBackup','logs')
@@ -817,11 +809,6 @@ def load_state():
 		_pm=get_server_pins_map(B)
 		if _norm_srv_key(B[_E]) in _pm:apply_server_auth(B,B[_E])
 		elif B[_z] or B[_A0] or B[_y]:save_server_auth(B,B[_E])
-	if IS_ANDROID:
-		try:
-			os.makedirs(B[_D],exist_ok=_A)
-			with tempfile.TemporaryFile(dir=B[_D]):0
-		except OSError:Q=os.environ.get('ANDROID_PRIVATE')or os.path.expanduser('~');B[_D]=os.path.join(Q,_q);os.makedirs(B[_D],exist_ok=_A);B['_android_storage_fallback']=_A;B[_I]=_A
 	if B[_I]:commit_state(B)
 	return B
 def commit_state(state):
