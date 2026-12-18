@@ -85,7 +85,6 @@ def main():
 		if HIDDEN_MODE:from gui.tray import _force_quit_app as I,_start_tray_thread as C;C(A);run_backup_task(A,B.get(D,''),_A,E,_A);I(A,exit_code=A.exit_code)
 		else:from console.terminal import run_silent_exit_countdown as J;run_backup_task(A,B.get(D,''),_A,E,_B);J(A,8);os._exit(A.exit_code)
 		return
-	if IS_ANDROID:from mobile.android_app import run_android_ui as K;K(A);return
 	try:import tkinter as L
 	except ImportError:
 		_tk_hint='sudo apt install python3-tk'if sys.platform.startswith('linux')else(f'brew install python-tk@{sys.version_info.major}.{sys.version_info.minor}'if sys.platform=='darwin'else'Install Python with Tcl/Tk support')
