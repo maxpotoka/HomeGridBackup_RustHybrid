@@ -8,9 +8,11 @@
 //   hgb-core --version | --help
 
 #include "hgb_core.h"
+#include "hgb_files.h"
 #include "hgb_gfs.h"
 
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <map>
 #include <string>
@@ -24,6 +26,9 @@ void print_usage() {
     std::puts("  hgb-core copy   --src PATH --dst PATH [--buf-size BYTES]");
     std::puts("  hgb-core verify --path PATH [--buf-size BYTES]");
     std::puts("  hgb-core gfs-plan --dir DIR [--keep-last N] [--min-mb X] [--min-ratio X]");
+    std::puts("  hgb-core files-parse --name NAME --mtime-ns NS");
+    std::puts("  hgb-core format-duration --sec SEC [--lang uk|en]");
+    std::puts("  hgb-core pretty-phase --phase PHASE");
     std::puts("  hgb-core --version | --help");
 }
 
@@ -141,6 +146,29 @@ int main(int argc, char** argv) {
         }
         json += "]}";
         std::puts(json.c_str());
+        return 0;
+    }
+
+    if (cmd == "files-parse") {
+        const std::string name = require(opts, cmd, "--name");
+        const std::int64_t mtime_ns = std::strtoll(require(opts, cmd, "--mtime-ns").c_str(), nullptr, 10);
+        bool from_name = false;
+        const std::string dt = hgb::parse_backup_dt(name, mtime_ns, from_name);
+        std::printf("{\"ok\":true,\"cmd\":\"files-parse\",\"dt\":\"%s\",\"from_name\":%s}\n",
+                    dt.c_str(), from_name ? "true" : "false");
+        return 0;
+    }
+    if (cmd == "format-duration") {
+        const double sec = std::atof(require(opts, cmd, "--sec").c_str());
+        std::string lang = opts.count("--lang") ? opts["--lang"] : "uk";
+        std::printf("{\"ok\":true,\"cmd\":\"format-duration\",\"text\":\"%s\"}\n",
+                    json_escape(hgb::format_duration(sec, lang)).c_str());
+        return 0;
+    }
+    if (cmd == "pretty-phase") {
+        const std::string phase = require(opts, cmd, "--phase");
+        std::printf("{\"ok\":true,\"cmd\":\"pretty-phase\",\"text\":\"%s\"}\n",
+                    json_escape(hgb::pretty_phase(phase)).c_str());
         return 0;
     }
 

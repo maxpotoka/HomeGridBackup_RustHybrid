@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(ZLIB REQUIRED)
 find_package(OpenSSL REQUIRED)
 
-add_library(hgb_core_lib STATIC src/hgb_core.cpp src/hgb_gfs.cpp)
+add_library(hgb_core_lib STATIC src/hgb_core.cpp src/hgb_gfs.cpp src/hgb_files.cpp)
 target_include_directories(hgb_core_lib PUBLIC include)
 target_link_libraries(hgb_core_lib PUBLIC ZLIB::ZLIB OpenSSL::Crypto)
 

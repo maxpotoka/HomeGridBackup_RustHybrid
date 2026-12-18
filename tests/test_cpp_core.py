@@ -191,5 +191,63 @@ class CppGfsPlanTest(unittest.TestCase):
                 self._check(specs, keep, min_mb, min_ratio)
 
 
+def _cli(*args):
+    p = subprocess.run([BIN, *args], capture_output=True, text=True, timeout=60)
+    return json.loads(p.stdout.strip().splitlines()[-1])
+
+
+def _py_files():
+    import sys
+    sys.path.insert(0, ROOT)
+    from core import files
+    return files
+
+
+@unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
+class CppFilesHelpersTest(unittest.TestCase):
+    """Compare the C++ file helpers with core/files.py."""
+
+    def test_parse_backup_dt_from_name(self):
+        files = _py_files()
+        for name in ('hgb_20261201_103000.zip', 'hgb_KEEP_20241231_235959.tar.zst'):
+            out = _cli('files-parse', '--name', name, '--mtime-ns', '1')
+            self.assertTrue(out['from_name'])
+            expected = files.parse_backup_dt(name, 1e-9).strftime('%Y-%m-%d %H:%M:%S')
+            self.assertEqual(out['dt'], expected, name)
+
+    def test_invalid_stamp_falls_back_to_mtime_like_python(self):
+        files = _py_files()
+        # 2025 is not a leap year: Python's datetime() rejects 20250229, so it falls back.
+        name = 'hgb_KEEP_20250229_235959.tar.zst'
+        ts = 1_700_000_123
+        out = _cli('files-parse', '--name', name, '--mtime-ns', str(ts * 1_000_000_000))
+        self.assertFalse(out['from_name'])
+        expected = files.parse_backup_dt(name, ts).strftime('%Y-%m-%d %H:%M:%S')
+        self.assertEqual(out['dt'], expected)
+
+    def test_parse_backup_dt_mtime_fallback(self):
+        files = _py_files()
+        ts = 1_700_000_123
+        out = _cli('files-parse', '--name', 'hgb_backup.zip', '--mtime-ns', str(ts * 1_000_000_000))
+        self.assertFalse(out['from_name'])
+        expected = files.parse_backup_dt('hgb_backup.zip', ts).strftime('%Y-%m-%d %H:%M:%S')
+        self.assertEqual(out['dt'], expected)
+
+    def test_format_duration_matches_python(self):
+        files = _py_files()
+        for lang in ('uk', 'en'):
+            for sec in (0, 0.2, 1, 59.4, 59.5, 60, 61.5, 125.6, 3600.5, 7322.0):
+                out = _cli('format-duration', '--sec', str(sec), '--lang', lang)
+                self.assertEqual(out['text'], files.format_duration(sec, lang),
+                                 f'{sec} {lang}')
+
+    def test_pretty_phase_matches_python(self):
+        files = _py_files()
+        for phase in ('copying', 'checking', 'packing', 'preparing', 'processing', 'ready',
+                      'history', 'db_connect', 'device', 'unknown', ''):
+            out = _cli('pretty-phase', '--phase', phase)
+            self.assertEqual(out['text'], files.pretty_phase(phase), phase)
+
+
 if __name__ == '__main__':
     unittest.main()
