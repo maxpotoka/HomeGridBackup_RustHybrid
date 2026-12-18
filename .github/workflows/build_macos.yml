@@ -1,0 +1,159 @@
+name: Build HomeGrid Backup for macOS (Intel x86_64)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-mac-intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Read app version
+        id: meta
+        run: |
+          set -euo pipefail
+          VER="$(sed -nE "s/^SCRIPT_VER[[:space:]]*=[[:space:]]*'([^']+)'.*/\1/p" core/config.py | head -n 1)"
+          test -n "$VER" || { echo "SCRIPT_VER not found in core/config.py"; exit 1; }
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python 3.11 (Intel x86_64)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+
+      - name: Install build dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          pip3 install nuitka pillow pystray send2trash certifi
+
+      - name: Convert icon.ico to macOS icon.icns (if exists)
+        run: |
+          if [ -f "icon.ico" ]; then
+            python3 -c "from PIL import Image; Image.open('icon.ico').save('icon.icns')" || true
+          fi
+
+      - name: Build macOS Intel .app bundle with Nuitka
+        run: |
+          ICON_ARG=""
+          if [ -f "icon.icns" ]; then
+            ICON_ARG="--macos-app-icon=icon.icns"
+          fi
+          python3 -m nuitka \
+            --standalone \
+            --lto=yes \
+            --jobs=4 \
+            --python-flag=no_site \
+            --python-flag=no_asserts \
+            --python-flag=no_docstrings \
+            --noinclude-pytest-mode=nofollow \
+            --noinclude-setuptools-mode=nofollow \
+            --noinclude-unittest-mode=nofollow \
+            --assume-yes-for-downloads \
+            --include-package=certifi \
+            --include-package-data=certifi \
+            --macos-create-app-bundle \
+            --macos-target-arch=x86_64 \
+            --enable-plugin=tk-inter \
+            $ICON_ARG \
+            --include-data-files=icon.ico=icon.ico \
+            --include-package=core \
+            --include-package=console \
+            --include-package=gui \
+            --include-package=pystray \
+            --include-package=PIL \
+            --include-package=send2trash \
+            --nofollow-import-to=mobile,kivy,unittest,pydoc,test,lib2to3,ensurepip,distutils,setuptools,pip,curses,sqlite3,xmlrpc,ftplib,imaplib,poplib,smtplib,telnetlib,turtle,turtledemo,tkinter.test,PIL.ImageQt,PIL.ImageTk,PIL.SpiderImagePlugin \
+            --output-dir=dist_mac \
+            --output-filename=HomeGridBackup \
+            main.py
+
+      - name: Build Rust core (macOS Intel)
+        run: |
+          set -euo pipefail
+          cargo build --release --manifest-path rust_core/Cargo.toml
+          test -f rust_core/target/release/hgb-core
+
+      - name: Sign and package HomeGridBackup.app into single .7z archive
+        run: |
+          mkdir -p dist_mac/pack
+          APP_BUNDLE=$(find dist_mac -maxdepth 1 -name "*.app" | head -n 1)
+          mkdir -p "$APP_BUNDLE/Contents/MacOS/bin"
+          cp rust_core/target/release/hgb-core "$APP_BUNDLE/Contents/MacOS/bin/hgb-core"
+          chmod +x "$APP_BUNDLE/Contents/MacOS/bin/hgb-core"
+          mv "$APP_BUNDLE" dist_mac/pack/HomeGridBackup.app
+          chmod -R u+rwX,go+rX dist_mac/pack/HomeGridBackup.app
+          chmod +x dist_mac/pack/HomeGridBackup.app/Contents/MacOS/HomeGridBackup
+          codesign --force --deep --sign - dist_mac/pack/HomeGridBackup.app
+          cat <<'INSTALL_EOF' > "dist_mac/pack/Install HomeGridBackup.command"
+          #!/bin/bash
+          set -euo pipefail
+          SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
+          APP_SOURCE="$SCRIPT_DIR/HomeGridBackup.app"
+          if [ -w "/Applications" ]; then
+            DEST="/Applications/HomeGridBackup.app"
+          else
+            mkdir -p "$HOME/Applications"
+            DEST="$HOME/Applications/HomeGridBackup.app"
+          fi
+          rm -rf "$DEST"
+          ditto "$APP_SOURCE" "$DEST"
+          xattr -dr com.apple.quarantine "$DEST" || true
+          printf 'HomeGrid Backup installed to %s\n' "$DEST"
+          INSTALL_EOF
+          chmod +x "dist_mac/pack/Install HomeGridBackup.command"
+          cd dist_mac/pack
+          7z a -t7z -mx=9 ../HomeGridBackup_macOS_Intel.7z HomeGridBackup.app "Install HomeGridBackup.command"
+          cd ../..
+
+      - name: Create per-user macOS installation image
+        run: |
+          hdiutil create \
+            -volname "HomeGridBackup" \
+            -srcfolder dist_mac/pack \
+            -ov \
+            -format UDZO \
+            dist_mac/HomeGridBackup_macOS_Intel.dmg
+
+      - name: Set build completion timestamp
+        id: build_time
+        run: echo "value=$(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> "$GITHUB_OUTPUT"
+
+      - name: Strip raw .py sources before packaging
+        run: find . -maxdepth 4 \( -path './dist*' -o -path './build*' -o -path './*.app*' \) -name '*.py' -delete || true
+
+      - name: Delete old macOS Intel releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          for t in $(gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -F 'macos-intel'); do
+            gh release delete "$t" --yes --cleanup-tag || true
+          done
+
+      - name: Publish clean .7z to GitHub Releases (no double zip)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: macos-intel-latest
+          name: HomeGrid Backup ${{ steps.meta.outputs.ver }} — macOS Intel (x86_64)
+          body: |
+            Версія ${{ steps.meta.outputs.ver }} · збірка #${{ github.run_number }}
+
+            Архів **HomeGridBackup_macOS_Intel.7z** збережений. Також доданий пер-користувацький образ **HomeGridBackup_macOS_Intel.dmg**.
+            В образі запустіть `Install HomeGridBackup.command`; програма встановиться в `/Applications/HomeGridBackup.app` (або `~/Applications/HomeGridBackup.app`, якщо немає прав запису в `/Applications`).
+          files: |
+            dist_mac/HomeGridBackup_macOS_Intel.7z
+            dist_mac/HomeGridBackup_macOS_Intel.dmg
+          fail_on_unmatched_files: true
+          make_latest: true

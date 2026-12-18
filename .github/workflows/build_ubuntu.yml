@@ -1,0 +1,195 @@
+name: Build HomeGrid Backup for Ubuntu (Linux x86_64, folder)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  build-ubuntu-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Read app version
+        id: meta
+        run: |
+          set -euo pipefail
+          VER="$(sed -nE "s/^SCRIPT_VER[[:space:]]*=[[:space:]]*'([^']+)'.*/\1/p" core/config.py | head -n 1)"
+          test -n "$VER" || { echo "SCRIPT_VER not found in core/config.py"; exit 1; }
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Install system build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang lld patchelf python3-tk p7zip-full libfontconfig1 \
+            libayatana-appindicator3-dev \
+            gir1.2-ayatanaappindicator3-0.1 \
+            libgirepository1.0-dev libcairo2-dev pkg-config python3-dev \
+            gir1.2-secret-1 libsecret-1-0
+
+      - name: Set up Python 3.11 (64-bit)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: 'x64'
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install "nuitka==4.3.5" ordered-set
+          pip install "pystray==0.19.5" pillow zstandard send2trash "PyGObject==3.48.2" pycairo
+
+      - name: Verify GI namespaces
+        run: |
+          python -c "import gi; gi.require_version('Secret', '1'); from gi.repository import Secret; print('Secret GI namespace OK')"
+          python -c "import gi; gi.require_version('AyatanaAppIndicator3', '0.1'); from gi.repository import AyatanaAppIndicator3; print('AyatanaAppIndicator3 GI namespace OK')"
+
+      - name: Patch pystray for AyatanaAppIndicator3
+        run: |
+          PYSTRAY_AI="$(python -c "import sysconfig; print(sysconfig.get_path('purelib'))")/pystray/_appindicator.py"
+          sed -i "s/gi.require_version('AppIndicator3', '0.1')/raise ValueError('AyatanaOnly')/g" "$PYSTRAY_AI"
+          sed -i "s/from gi.repository import AppIndicator3 as AppIndicator/pass/g" "$PYSTRAY_AI"
+          grep -q "AyatanaOnly" "$PYSTRAY_AI" || { echo "ERROR: патч pystray не застосувався"; exit 1; }
+          echo "pystray patch OK"
+
+      - name: Build with Nuitka (standalone folder)
+        env:
+          CFLAGS: "-O3 -mtune=generic -pipe"
+          CXXFLAGS: "-O3 -mtune=generic -pipe"
+          LDFLAGS: "-Wl,-O1,--as-needed"
+        run: |
+          TYPELIB_DIR="/usr/lib/x86_64-linux-gnu/girepository-1.0"
+          python -m nuitka \
+            --standalone \
+            --enable-plugin=tk-inter \
+            --noinclude-dlls="libfontconfig.so*" \
+            --disable-plugin=gi \
+            --clang \
+            --lto=yes \
+            --jobs=4 \
+            --assume-yes-for-downloads \
+            --python-flag=no_asserts \
+            --python-flag=no_docstrings \
+            --noinclude-pytest-mode=nofollow \
+            --noinclude-setuptools-mode=nofollow \
+            --noinclude-unittest-mode=nofollow \
+            --include-package=core \
+            --include-package=console \
+            --include-package=gui \
+            --include-module=gi._gi \
+            --include-module=pystray \
+            --include-module=pystray._appindicator \
+            --include-module=pystray._xorg \
+            --include-package=PIL \
+            --include-package=zstandard \
+            --include-package-data=pystray \
+            --include-package-data=PIL \
+            --include-module=send2trash \
+            --include-data-files="$TYPELIB_DIR/Secret-1.typelib=girepository-1.0/Secret-1.typelib" \
+            --include-data-files="$TYPELIB_DIR/AyatanaAppIndicator3-0.1.typelib=girepository-1.0/AyatanaAppIndicator3-0.1.typelib" \
+            --nofollow-import-to=gi.repository,mobile,kivy,unittest,pydoc,test,lib2to3,ensurepip,distutils,setuptools,pip,curses,sqlite3,xmlrpc,ftplib,imaplib,poplib,smtplib,telnetlib,turtle,turtledemo,tkinter.test \
+            --output-dir=build \
+            --output-filename=homegrid-backup \
+            main.py
+
+      - name: Build and bundle Rust core
+        run: |
+          set -euo pipefail
+          cargo build --release --manifest-path rust_core/Cargo.toml
+          test -f rust_core/target/release/hgb-core
+          mkdir -p build/main.dist/bin
+          cp rust_core/target/release/hgb-core build/main.dist/bin/hgb-core
+          chmod +x build/main.dist/bin/hgb-core
+
+      - name: Verify build output and assemble folder
+        run: |
+          set -euo pipefail
+          SRC="build/main.dist"
+          test -d "$SRC" || { echo "ERROR: Nuitka не створив папку $SRC"; ls -la build || true; exit 1; }
+          test -f "$SRC/homegrid-backup" || { echo "ERROR: немає бінарника $SRC/homegrid-backup"; exit 1; }
+
+          DEST="dist/HomeGridBackup"
+          rm -rf dist
+          mkdir -p "$DEST"
+          cp -a "$SRC/." "$DEST/"
+          chmod +x "$DEST/homegrid-backup"
+          file "$DEST/homegrid-backup"
+
+          cat << 'EOF' > "$DEST/install_shortcut.sh"
+          #!/usr/bin/env bash
+          set -e
+          APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+          BIN_PATH="$APP_DIR/homegrid-backup"
+          chmod +x "$BIN_PATH"
+          mkdir -p "$HOME/.local/share/applications"
+          DESKTOP_FILE="$HOME/.local/share/applications/homegrid-backup.desktop"
+          cat > "$DESKTOP_FILE" << EOD
+          [Desktop Entry]
+          Type=Application
+          Name=HomeGrid Backup
+          Comment=Inverter Data Backup Utility
+          Exec="$BIN_PATH" --gui
+          Icon=drive-harddisk
+          Terminal=false
+          Categories=Utility;Archiving;
+          EOD
+          chmod +x "$DESKTOP_FILE"
+          if [ -d "$HOME/Desktop" ]; then
+            cp "$DESKTOP_FILE" "$HOME/Desktop/homegrid-backup.desktop"
+            chmod +x "$HOME/Desktop/homegrid-backup.desktop"
+          fi
+          echo "[OK] Shortcut created: $DESKTOP_FILE"
+          EOF
+          sed -i 's/^          //' "$DEST/install_shortcut.sh"
+          chmod +x "$DEST/install_shortcut.sh"
+
+          test -f "$DEST/install_shortcut.sh" || exit 1
+          du -sh "$DEST"
+
+      - name: Package folder into single .7z
+        run: |
+          7z a -t7z -mx=9 homegrid-backup-ubuntu-x86_64.7z dist/HomeGridBackup
+          ls -lh homegrid-backup-ubuntu-x86_64.7z
+
+      - name: Strip raw .py sources before packaging
+        run: find . -maxdepth 4 \( -path './dist*' -o -path './build*' -o -path './*.app*' \) -name '*.py' -delete || true
+
+      - name: Delete old Ubuntu x64 releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          for t in $(gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -F 'ubuntu-x64'); do
+            gh release delete "$t" --yes --cleanup-tag || true
+          done
+
+      - name: Publish clean .7z to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ubuntu-x64-latest
+          target_commitish: ${{ github.sha }}
+          name: HomeGrid Backup ${{ steps.meta.outputs.ver }} — Ubuntu (Linux x86_64, folder)
+          body: |
+            Версія ${{ steps.meta.outputs.ver }} · збірка #${{ github.run_number }}
+
+            Папка **HomeGridBackup/** з виконуваним файлом **homegrid-backup** для Linux x86_64 (режим standalone).
+            - Розпакуйте архів, перейдіть у папку `HomeGridBackup` і запустіть: `./homegrid-backup --gui`
+            - Створити ярлик у меню програм та на робочому столі: `./install_shortcut.sh`
+            Вимоги: Ubuntu 24.04 або новіша, для іконки в треї потрібен AppIndicator.
+          files: homegrid-backup-ubuntu-x86_64.7z
+          make_latest: false

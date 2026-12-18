@@ -1,0 +1,127 @@
+name: Build HomeGrid Backup Windows 7 (folder + installer)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: build-win7-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-win7:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v4
+
+      - name: Extract version from core/config.py
+        id: meta
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $m = Select-String -Path 'core\config.py' -Pattern "SCRIPT_VER\s*=\s*'([^']+)'"
+          if (-not $m) { throw 'SCRIPT_VER not found in core/config.py' }
+          $ver = $m.Matches[0].Groups[1].Value
+          $parts = $ver.Split('.')
+          $short = if ($parts.Count -ge 2) { "$($parts[0]).$($parts[1])" } else { $ver }
+          $quad = switch ($parts.Count) {
+            1 { "$ver.0.0.0" }
+            2 { "$ver.0.0" }
+            3 { "$ver.0" }
+            default { ($parts[0..3] -join '.') }
+          }
+          "ver=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "short=$short" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "quad=$quad" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Set up 32-bit Python 3.8 (Windows 7 compatible)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8.10'
+          architecture: 'x86'
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --upgrade pip
+          pip install 'nuitka<2.6' 'pillow<11.0' pystray send2trash
+          python -c "import sys,struct; assert sys.version_info[:2]==(3,8) and struct.calcsize('P')*8==32"
+
+      - name: Set build variant (Windows 7 cloud sync preview)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Content -Path core\build_variant.py -Value 'WINDOWS7_CLOUD_SYNC_PREVIEW = True' -Encoding ascii
+
+      - name: Build folder with Nuitka (MinGW64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $nuitkaArgs = @(
+            '--standalone', '--lto=yes', '--mingw64', '--jobs=4',
+            '--python-flag=no_site', '--python-flag=no_asserts', '--python-flag=no_docstrings',
+            '--enable-plugin=tk-inter', '--windows-console-mode=attach', '--assume-yes-for-downloads',
+            '--company-name=HomeGrid', '--product-name=HomeGrid Backup',
+            '--file-version=${{ steps.meta.outputs.quad }}', '--product-version=${{ steps.meta.outputs.quad }}',
+            '--file-description=HomeGrid Backup Utility (Windows 7 x86)',
+            '--include-data-files=icon.ico=icon.ico', '--windows-icon-from-ico=icon.ico',
+            '--include-package=core', '--include-package=console', '--include-package=gui',
+            '--include-package=pystray', '--include-module=pystray._win32',
+            '--include-package=PIL', '--include-package=send2trash',
+            '--nofollow-import-to=mobile,kivy,unittest,pydoc,test,lib2to3,ensurepip,distutils,setuptools,pip,curses,sqlite3,xmlrpc,ftplib,imaplib,poplib,smtplib,telnetlib,turtle,turtledemo',
+            '--output-dir=dist_win7', '--output-filename=HomeGridBackup.exe', 'main.py'
+          )
+          python -m nuitka @nuitkaArgs
+          if ($LASTEXITCODE -ne 0) { throw "Nuitka failed: $LASTEXITCODE" }
+          if (-not (Test-Path 'dist_win7\main.dist\HomeGridBackup.exe')) { throw 'HomeGridBackup.exe was not created' }
+
+      - name: Prepare installer payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path 'packaging\installer_payload' | Out-Null
+          robocopy 'dist_win7\main.dist' 'packaging\installer_payload' /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "robocopy failed: $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
+          Get-ChildItem 'packaging\installer_payload' -Recurse -Filter '*.py' | Remove-Item -Force
+
+      - name: Build installer with Inno Setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install innosetup -y --no-progress
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) { $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup not found' }
+          New-Item -ItemType Directory -Force -Path 'release' | Out-Null
+          & $iscc '/DAppVersion=${{ steps.meta.outputs.short }}' '/DOutputBaseFilename=HomeGridBackup_Win7_x86_Setup' '/DAppDirName=HomeGridBackup_x86' '/DX86=1' '/Orelease' 'packaging\windows_user_setup.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
+          if (-not (Test-Path 'release\HomeGridBackup_Win7_x86_Setup.exe')) { throw 'Installer was not created' }
+
+      - name: Delete old Windows 7 x86 releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          gh release delete win7-x86-latest --yes --cleanup-tag 2>$null
+          $tags = gh release list --limit 100 --json tagName --jq '.[].tagName' | Where-Object { $_ -like '*-win7-x86*' }
+          foreach ($t in $tags) { gh release delete $t --yes --cleanup-tag }
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          tag_name: win7-x86-latest
+          name: HomeGrid Backup ${{ steps.meta.outputs.ver }} (Windows 7 x86)
+          body: |
+            Version ${{ steps.meta.outputs.ver }} (Windows 7 x86)
+            Build #${{ github.run_number }}
+          files: release/HomeGridBackup_Win7_x86_Setup.exe
