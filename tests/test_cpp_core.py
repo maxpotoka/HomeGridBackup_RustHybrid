@@ -77,5 +77,119 @@ class CppCoreTest(unittest.TestCase):
         self.assertIn('open src', out['error'])
 
 
+@unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
+class CppGfsPlanTest(unittest.TestCase):
+    """Compare the C++ GFS planner with core/gfs.py compute_gfs_plan."""
+
+    def _make_dir(self, specs):
+        """specs: list of (name, size, mtime_epoch_seconds)."""
+        td = tempfile.mkdtemp()
+        for name, size, mt in specs:
+            path = os.path.join(td, name)
+            with open(path, 'wb') as f:
+                f.write(b'x' * size)
+            os.utime(path, (mt, mt))
+        return td
+
+    def _cpp_tags(self, d, keep_last, min_mb, min_ratio):
+        p = subprocess.run([BIN, 'gfs-plan', '--dir', d, '--keep-last', str(keep_last),
+                            '--min-mb', str(min_mb), '--min-ratio', str(min_ratio)],
+                           capture_output=True, text=True, timeout=60)
+        out = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertTrue(out['ok'], out)
+        return {e['name']: e['tag'] for e in out['entries']}
+
+    def _py_tags(self, d, keep_last, min_mb, min_ratio):
+        import sys
+        sys.path.insert(0, ROOT)
+        from core import gfs
+        gfs._GFS_PLAN_CACHE.clear()
+        state = {'backup_dir': d, 'keep_last_count': keep_last,
+                 'stats_min_archive_mb': min_mb, 'stats_min_ratio': min_ratio}
+        all_entries, _, _ = gfs.compute_gfs_plan(state)
+        return {e['name']: e['new_tag'] for e in all_entries}
+
+    def _check(self, specs, keep_last, min_mb=0.0, min_ratio=0.0):
+        d = self._make_dir(specs)
+        try:
+            self.assertEqual(self._cpp_tags(d, keep_last, min_mb, min_ratio),
+                             self._py_tags(d, keep_last, min_mb, min_ratio))
+        finally:
+            import shutil
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_dated_archives_ring_and_latest(self):
+        specs = [
+            ('hgb_20261201_100000.zip', 5 << 20, 1),
+            ('hgb_20261202_100000.zip', 5 << 20, 1),
+            ('hgb_20261203_100000.zip', 5 << 20, 1),
+            ('hgb_20261204_100000.zip', 5 << 20, 1),
+            ('hgb_20261205_100000.zip', 5 << 20, 1),
+            ('hgb_20261206_100000.zip', 5 << 20, 1),
+        ]
+        for keep in (1, 3, 5, 10):
+            self._check(specs, keep)
+
+    def test_keep_tag_is_protected(self):
+        specs = [
+            ('hgb_KEEP_20261201_100000.zip', 4 << 20, 1),
+            ('hgb_20261202_100000.zip', 4 << 20, 1),
+            ('hgb_20261203_100000.zip', 4 << 20, 1),
+            ('hgb_20261204_100000.zip', 4 << 20, 1),
+        ]
+        self._check(specs, 2)
+
+    def test_mtime_fallback_for_undated_names(self):
+        specs = [
+            ('hgb_backup_a.zip', 2 << 20, 1_700_000_000),
+            ('hgb_backup_b.tar.zst', 2 << 20, 1_700_100_000),
+            ('hgb_backup_c.zip', 2 << 20, 1_700_200_000),
+        ]
+        self._check(specs, 2)
+
+    def test_size_threshold_skips_small_archives(self):
+        specs = [
+            ('hgb_20261201_100000.zip', 10 << 20, 1),
+            ('hgb_20261202_100000.zip', 10 << 20, 1),
+            ('hgb_20261203_100000.zip', 10 << 20, 1),
+            ('hgb_20261204_100000.zip', 10 << 20, 1),
+            ('hgb_20261205_100000.zip', 1 << 20, 1),
+        ]
+        self._check(specs, 3, min_mb=5.0)
+        self._check(specs, 3, min_ratio=0.5)
+
+    def test_ignored_files_are_not_planned(self):
+        specs = [
+            ('hgb_20261201_100000.zip', 3 << 20, 1),
+            ('notes.txt', 3 << 20, 1),
+            ('.hgb_hidden.zip', 3 << 20, 1),
+            ('other_20261201.zip', 3 << 20, 1),
+        ]
+        self._check(specs, 5)
+
+    def test_random_scenarios_match_python(self):
+        import random
+        rnd = random.Random(20261218)
+        for _ in range(25):
+            n = rnd.randint(0, 12)
+            specs = []
+            for i in range(n):
+                day = rnd.randint(1, 28)
+                hh = rnd.randint(0, 23)
+                if rnd.random() < 0.2:
+                    name = f'hgb_backup_{i}.zip'
+                elif rnd.random() < 0.15:
+                    name = f'hgb_KEEP_2026{rnd.randint(1, 12):02d}{day:02d}_{hh:02d}0000.zip'
+                else:
+                    name = f'hgb_2026{rnd.randint(1, 12):02d}{day:02d}_{hh:02d}0000.tar.zst'
+                size = rnd.choice([0, 1 << 20, 3 << 20, 8 << 20, 12 << 20])
+                specs.append((name, size, 1_700_000_000 + rnd.randint(0, 10**7)))
+            keep = rnd.randint(1, 6)
+            min_mb = rnd.choice([0.0, 2.0, 5.0])
+            min_ratio = rnd.choice([0.0, 0.5, 0.9])
+            with self.subTest(specs=specs, keep=keep, min_mb=min_mb, min_ratio=min_ratio):
+                self._check(specs, keep, min_mb, min_ratio)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -4,9 +4,11 @@
 //
 //   hgb-core copy   --src PATH --dst PATH [--buf-size BYTES]
 //   hgb-core verify --path PATH [--buf-size BYTES]
+//   hgb-core gfs-plan --dir DIR [--keep-last N] [--min-mb X] [--min-ratio X]
 //   hgb-core --version | --help
 
 #include "hgb_core.h"
+#include "hgb_gfs.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +23,7 @@ void print_usage() {
     std::puts("usage:");
     std::puts("  hgb-core copy   --src PATH --dst PATH [--buf-size BYTES]");
     std::puts("  hgb-core verify --path PATH [--buf-size BYTES]");
+    std::puts("  hgb-core gfs-plan --dir DIR [--keep-last N] [--min-mb X] [--min-ratio X]");
     std::puts("  hgb-core --version | --help");
 }
 
@@ -115,6 +118,29 @@ int main(int argc, char** argv) {
                     "\"sha256\":\"%s\",\"elapsed_sec\":%.6f,\"buf_size\":%zu}\n",
                     json_escape(r.path).c_str(), static_cast<unsigned long long>(r.bytes),
                     r.crc32_hex.c_str(), r.sha256_hex.c_str(), r.elapsed_sec, r.buf_size);
+        return 0;
+    }
+
+    if (cmd == "gfs-plan") {
+        const std::string dir = require(opts, cmd, "--dir");
+        int keep_last = 5;
+        double min_mb = 0.0, min_ratio = 0.0;
+        if (opts.count("--keep-last")) keep_last = std::atoi(opts["--keep-last"].c_str());
+        if (opts.count("--min-mb")) min_mb = std::atof(opts["--min-mb"].c_str());
+        if (opts.count("--min-ratio")) min_ratio = std::atof(opts["--min-ratio"].c_str());
+        std::vector<hgb::GfsFile> files;
+        if (!hgb::scan_gfs_dir(dir, files, err)) fail(cmd, err);
+        hgb::GfsPlan plan = hgb::plan_gfs(files, keep_last, min_mb, min_ratio);
+        std::string json = "{\"ok\":true,\"cmd\":\"gfs-plan\",\"entries\":[";
+        bool first = true;
+        for (const auto& e : plan.entries) {
+            if (!first) json += ",";
+            first = false;
+            json += "{\"name\":\"" + json_escape(e.name) + "\",\"size\":" +
+                    std::to_string(e.size) + ",\"tag\":\"" + e.tag + "\"}";
+        }
+        json += "]}";
+        std::puts(json.c_str());
         return 0;
     }
 
