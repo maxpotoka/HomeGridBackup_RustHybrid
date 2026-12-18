@@ -14,6 +14,7 @@
 #include "hgb_gfs.h"
 #include "hgb_i18n.h"
 #include "hgb_log.h"
+#include "hgb_sched.h"
 
 #include <cstdio>
 #include <cstdint>
@@ -294,6 +295,48 @@ int main(int argc, char** argv) {
         std::string err;
         if (!hgb::write_file_log(dir, text, ts, err)) fail(cmd, err);
         std::printf("{\"ok\":true,\"cmd\":\"log-write\"}\n");
+        return 0;
+    }
+
+    if (cmd == "sched-parse") {
+        const auto hm = hgb::parse_hhmm(require(opts, cmd, "--time"));
+        if (!hm) fail(cmd, "invalid time");
+        std::printf("{\"ok\":true,\"cmd\":\"sched-parse\",\"hh\":%d,\"mm\":%d}\n", hm->first, hm->second);
+        return 0;
+    }
+    if (cmd == "sched-build") {
+        // Text generators only; the caller runs crontab / launchctl / schtasks.
+        const std::string kind = require(opts, cmd, "--kind");
+        std::string out;
+        if (kind == "cron" || kind == "plist" || kind == "task") {
+            if (kind != "task") {
+                const auto hm = hgb::parse_hhmm(require(opts, cmd, "--time"));
+                if (!hm) fail(cmd, "invalid time");
+                if (kind == "cron") {
+                    out = hgb::cron_line(hm->first, hm->second, require(opts, cmd, "--cmd"),
+                                         opts.count("--display") ? opts["--display"] : ":0",
+                                         opts.count("--dbus") ? opts["--dbus"] : "");
+                } else {
+                    const std::string exe = hgb::xml_escape(require(opts, cmd, "--exe"));
+                    const std::string mode = hgb::xml_escape("--" + require(opts, cmd, "--mode"));  // name without dashes
+                    std::string args = "    <string>" + exe + "</string>\n";
+                    if (opts.count("--main")) args += "    <string>" + hgb::xml_escape(opts["--main"]) + "</string>\n";
+                    args += "    <string>" + mode + "</string>";
+                    out = hgb::launchagent_plist(args, hm->first, hm->second);
+                }
+            } else {
+                out = hgb::task_xml(require(opts, cmd, "--start-dt"), opts.count("--missed") && opts["--missed"] == "1",
+                                    opts.count("--wake") && opts["--wake"] == "1",
+                                    opts.count("--prio") ? std::atoi(opts["--prio"].c_str()) : 6,
+                                    require(opts, cmd, "--exe"), "--" + require(opts, cmd, "--mode"),
+                                    require(opts, cmd, "--workdir"));
+            }
+        } else if (kind == "desktop") {
+            out = hgb::desktop_entry(require(opts, cmd, "--cmd"));
+        } else {
+            fail(cmd, "unknown --kind: " + kind);
+        }
+        std::printf("{\"ok\":true,\"cmd\":\"sched-build\",\"text\":\"%s\"}\n", json_escape(out).c_str());
         return 0;
     }
 

@@ -6,6 +6,8 @@ cpp/hgb-core/build/hgb-core).
 import hashlib
 import json
 import os
+import re
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -577,3 +579,113 @@ class CppLogTest(unittest.TestCase):
         self.assertEqual(strip_ts(cpp_file)[-1], strip_ts(py_file)[-1])
         self.assertEqual(len(strip_ts(cpp_file)), len(strip_ts(py_file)))
         self.assertEqual(strip_ts(cpp_file), strip_ts(py_file))
+
+
+@unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
+class CppSchedulerTextTest(unittest.TestCase):
+    """Compare generated crontab / plist / Task Scheduler text with core/scheduler.py.
+
+    subprocess is patched so nothing is installed; the text the Python code would
+    write is captured and compared with the C++ builders.
+    """
+
+    def setUp(self):
+        import sys
+        from unittest import mock
+        sys.path.insert(0, ROOT)
+        from core import scheduler
+        self.sch = scheduler
+        self.main_py = os.path.join(ROOT, 'main.py')
+        self._td = tempfile.TemporaryDirectory()
+        self.td = self._td.name
+        self._env = mock.patch.dict(os.environ, {'HOME': self.td, 'DISPLAY': ':7',
+                                                 'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/run/u'})
+        self._env.start()
+
+    def tearDown(self):
+        self._env.stop()
+        self._td.cleanup()
+
+    def _run_stub(self, capture):
+        from unittest import mock
+
+        def fake_run(args, *a, **kw):
+            capture.append((list(args), kw.get('input')))
+            return mock.Mock(returncode=0, stdout='', stderr='')
+        return mock.patch.object(self.sch.subprocess, 'run', side_effect=fake_run)
+
+    def test_cron_line_matches_python(self):
+        calls = []
+        with self._run_stub(calls):
+            ok, _msg = self.sch._manage_linux_scheduler('add', '21:45', '--hidden')
+        self.assertTrue(ok)
+        crontab_input = [c[1] for c in calls if c[1] is not None][-1]
+        py_line = crontab_input.rstrip('\n').splitlines()[-1]
+        cmd = f'"{sys.executable}" "{self.main_py}" --hidden'
+        out = _cli('sched-build', '--kind', 'cron', '--time', '21:45', '--cmd', cmd,
+                   '--display', ':7', '--dbus', 'unix:path=/run/u')
+        self.assertEqual(out['text'], py_line)
+
+    def test_desktop_entry_matches_python(self):
+        calls = []
+        with self._run_stub(calls):
+            self.sch._manage_linux_scheduler('add', '03:00', '--silent')
+        path = os.path.join(self.td, '.config', 'autostart', 'homegrid-backup.desktop')
+        with open(path, encoding='utf-8') as f:
+            py_text = f.read()
+        cmd = f'"{sys.executable}" "{self.main_py}" --silent'
+        out = _cli('sched-build', '--kind', 'desktop', '--cmd', cmd)
+        self.assertEqual(out['text'], py_text)
+
+    def test_plist_matches_python(self):
+        calls = []
+        with self._run_stub(calls):
+            ok, _msg = self.sch._manage_macos_launchagent('add', '07:05', '--silent')
+        self.assertTrue(ok)
+        path = os.path.join(self.td, 'Library', 'LaunchAgents', 'com.homegrid.backup.plist')
+        with open(path, encoding='utf-8') as f:
+            py_text = f.read()
+        out = _cli('sched-build', '--kind', 'plist', '--time', '07:05', '--exe', sys.executable,
+                   '--main', self.main_py, '--mode', 'silent')
+        self.assertEqual(out['text'], py_text)
+
+    def test_task_xml_matches_python(self):
+        from unittest import mock
+        import core.config as cfg
+        exe = 'C:\\Program Files & <Tools>\\HomeGridBackup.exe'
+        captured = {}
+
+        def fake_run(args, *a, **kw):
+            path = args[args.index('/XML') + 1]
+            with open(path, 'rb') as f:
+                captured['xml'] = f.read().decode('utf-16')
+            return mock.Mock(returncode=0, stdout='', stderr='')
+
+        with mock.patch.object(cfg, 'IS_WINDOWS', True), mock.patch.object(cfg, 'IS_MAC', False), \
+                mock.patch.object(cfg, 'IS_WSL', False), \
+                mock.patch.object(self.sch, '_resolve_exe_path', return_value=exe), \
+                mock.patch.object(self.sch.subprocess, 'run', side_effect=fake_run):
+            ok, _msg = self.sch._manage_windows_scheduler('add', '02:30', '--hidden', False, True, 12)
+        self.assertTrue(ok)
+        py_xml = captured['xml']
+        start = re.search(r'<StartBoundary>([^<]+)</StartBoundary>', py_xml).group(1)
+        out = _cli('sched-build', '--kind', 'task', '--start-dt', start, '--missed', '0', '--wake', '1',
+                   '--prio', '12', '--exe', exe, '--mode', 'hidden',
+                   '--workdir', os.path.dirname(exe))
+        self.assertEqual(out['text'], py_xml)
+
+    def test_parse_time_matches_python(self):
+        for t in ['21:45', '12', '7:5', '', '99:x', ' 8 : 9 ', '+5:-1', 'a:b']:
+            py_hh, py_mm = None, None
+            try:
+                parts = (t.split(':') + ['03', '00'])[:2]
+                py_hh, py_mm = int(parts[0]), int(parts[1])
+            except ValueError:
+                pass
+            p = subprocess.run([BIN, 'sched-parse', '--time', t], capture_output=True, text=True, timeout=60)
+            out = json.loads(p.stdout.strip().splitlines()[-1])
+            if py_hh is None:
+                self.assertFalse(out['ok'], repr(t))
+            else:
+                self.assertTrue(out['ok'], repr(t))
+                self.assertEqual((out['hh'], out['mm']), (py_hh, py_mm), repr(t))
