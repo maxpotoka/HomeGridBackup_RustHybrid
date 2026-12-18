@@ -1,4 +1,5 @@
 # Changelog
+- `cpp-native-core-5.0.0`: Added an initial C++17 Qt implementation with GUI/CLI entry points, compatible `config.json` storage, Qt Network API integration, buffered copy, CRC32/SHA-256 verification and CMake build.
 
 - `rust-hybrid-core-4.41.75`: Added optional native Rust I/O core (`rust_core/`, binary `hgb-core`) with buffered file copy and streaming CRC32 + SHA-256 verification, exposed to Python via `core/rust_bridge.py`. `_copy_file_buffered` in `core/backup.py` uses the native copy with transparent fallback to pure Python on any failure. Windows 10/11, Ubuntu and macOS workflows now build and bundle `hgb-core` (`build_rust_core.yml` adds standalone Rust CI artifacts); Windows 7 x86 and Android keep the Python fallback. Tests: `tests/test_rust_bridge.py`.
 

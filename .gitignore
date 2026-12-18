@@ -123,6 +123,13 @@ __pycache__/
 !/rust_core/src/
 /rust_core/target/
 
+# Нативное C++ приложение
+!/CMakeLists.txt
+!/README_CPP.md
+!/src/
+/src/*.o
+/build/
+
 patch_rules_local.md
 config.json
 .env
