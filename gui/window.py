@@ -15,7 +15,6 @@ _AG='Noto Sans'
 _AF='Liberation Sans'
 _AE='DejaVu Sans'
 _AD='Helvetica Neue'
-_AC='mirror_enabled'
 _AB='request_dest_stats_refresh'
 _AA='free_gb'
 _A9='\u041e\u0447\u0456\u043a\u0443\u0432\u0430\u043d\u043d\u044f'
@@ -24,7 +23,6 @@ _A7='btn_txt'
 _A6='inp_bg'
 _A5='Consolas'
 _A4='Segoe UI'
-_A3='mirror_dir'
 _A2='_dest_stats'
 _A1='utf-8'
 _A0='solid'
@@ -83,7 +81,7 @@ _A='panel'
 import os,queue,threading,time,tkinter as tk
 from core.backup import run_backup_task
 from core.build_variant import WINDOWS7_CLOUD_SYNC_PREVIEW
-from core.config import BUILD_DATE,DEFAULT_BACKUP_DIR,NO_TRAY,SCRIPT_VER,apply_server_auth,clear_file_log,commit_state,export_log_snapshot,get_log_mirror_dir,get_logs_dir,remove_server_auth,save_server_auth
+from core.config import BUILD_DATE,DEFAULT_BACKUP_DIR,NO_TRAY,SCRIPT_VER,apply_server_auth,clear_file_log,commit_state,export_log_snapshot,get_logs_dir,remove_server_auth,save_server_auth
 from core.files import choose_folder_native,get_app_icon_path,open_folder_native
 from core.i18n import apply_widget_i18n,tr
 from core.network import fetch_server_inverter_image,normalize_server_url,run_connect_task,run_scan_task
@@ -429,7 +427,7 @@ class HomeGridApp(DialogsMixin):
 		if hasattr(A,'btn_refresh_cld'):A.btn_refresh_cld.configure(bg=B[_N],fg=B[_P],highlightbackground=B[_O],font=G)
 		if hasattr(A,'btn_pick_lan'):A.btn_pick_lan.configure(bg=B[_N],fg=B[_K],disabledforeground=H,font=F,padx=I,pady=J)
 		if hasattr(A,'btn_theme'):h=_AN if Z==_Z else'🌙 Темна тема';A.btn_theme.configure(text=h,bg=B[_N],fg=B[_H],activebackground=B[_O],activeforeground=B[_H],relief=_A0,bd=1,font=G,padx=8,pady=2)
-		Y=f"{E['outer_w']}×{E['outer_h']}";i=f"LITE ({Y}) ▾"if K else f"Графіка ({Y}) ▾";A.btn_mode.configure(text=i,bg=B[_A],fg=B[_I],relief='flat',bd=0,disabledforeground=H,font=G,padx=6,pady=2);A.btn_scan.configure(bg=B[_N],fg=B[_H],activebackground=B[_O],activeforeground=B[_H],highlightbackground=B[_O],relief=_A0,bd=1,font=G,padx=8,pady=0);A._render_fav_servers();A._update_mirror_btn()
+		Y=f"{E['outer_w']}×{E['outer_h']}";i=f"LITE ({Y}) ▾"if K else f"Графіка ({Y}) ▾";A.btn_mode.configure(text=i,bg=B[_A],fg=B[_I],relief='flat',bd=0,disabledforeground=H,font=G,padx=6,pady=2);A.btn_scan.configure(bg=B[_N],fg=B[_H],activebackground=B[_O],activeforeground=B[_H],highlightbackground=B[_O],relief=_A0,bd=1,font=G,padx=8,pady=0);A._render_fav_servers();A._update_dir_buttons()
 		try:
 			if Q:A._ignore_resize_until=time.time()+.5
 			A.root.update_idletasks();A.root.minsize(620,420)
@@ -487,7 +485,7 @@ class HomeGridApp(DialogsMixin):
 					try:A.ent_srv.icursor(_M)
 					except Exception:0
 		except Exception:0
-	def _update_mirror_btn(A):
+	def _update_dir_buttons(A):
 		Q='net';L='● офлайн';import shutil as R;F=A.engine.state.get(_U,_V);M=bool(getattr(A.engine,'is_running',_F));I=bool(A.engine.state.get(_AO,_D));J=bool(A.engine.state.get(_l,_F));S=(A.var_dir.get()or'').strip();T=(A.var_net_dir.get()or'').strip();B=A._get_palette();N=A.metrics[_L];C=getattr(A,'_base_fam',_A4),max(8,N-1);A.var_net_en.set(J);A.chk_net_tog.apply_style(palette=B,state=_W if M else _Y,font_sz=max(8,N-1))
 		A.l_dir.configure(bg=B[_A],fg=B[_H]if I else B[_I],font=C);A.l_net.configure(bg=B[_A],fg=B[_H]if J else B[_I],font=C)
 		with A.engine.lock:_ds_all=dict(getattr(A.engine,_A2,{})or{})
@@ -514,7 +512,7 @@ class HomeGridApp(DialogsMixin):
 		except Exception:0
 	def clear_log_view(A):
 		clear_ok=_D;clear_err=_B
-		try:clear_file_log(get_logs_dir(A.engine.state),get_log_mirror_dir(A.engine.state))
+		try:clear_file_log(get_logs_dir(A.engine.state))
 		except Exception as F:clear_ok=_F;clear_err=F
 		with A.engine.lock:
 			A.engine.logs.clear()
@@ -702,27 +700,14 @@ class HomeGridApp(DialogsMixin):
 	def save_dir_manual(A):
 		B=A.var_dir.get().strip()
 		if B:_np=os.path.normpath(os.path.expanduser(B));(_np!=A.engine.state.get(_R))and setattr(A.engine,'_chart_rev',getattr(A.engine,'_chart_rev',0)+1);A.engine.state[_R]=_np;commit_state(A.engine.state)
-	def choose_mirror(A):
-		if not bool(A.var_mir_en.get()):return
-		D=A.engine.state.get(_A3)or A.engine.state[_R];B=choose_folder_native(D)
-		if B:
-			A.engine.state[_A3]=B;A.engine.state[_AC]=_D;A.var_mirror.set(B);commit_state(A.engine.state);E=getattr(A,'_was_running_ui',_F);C=bool(A.engine.is_running)
-			if E and not C:A._mir_btn_sig=_B
-			A._was_running_ui=C;A._update_mirror_btn();A.engine.log(f"Папку дзеркального копіювання увімкнено: {B}",_Q)
-	def toggle_mirror(A):
-		B=bool(A.var_mir_en.get());A.engine.state[_AC]=B;commit_state(A.engine.state);A._update_mirror_btn()
-		if B:
-			try:A.ent_mir.focus_set();A.ent_mir.icursor(_M)
-			except Exception:0
-	def save_mirror_manual(A):B=A.var_mirror.get().strip();A.engine.state[_A3]=os.path.normpath(os.path.expanduser(B))if B else'';A.engine.state[_AC]=bool(A.var_mir_en.get())and bool(A.engine.state[_A3]);commit_state(A.engine.state);A._update_mirror_btn()
 	def choose_net_dir(A):
 		if not bool(A.var_net_en.get()):return
 		B=choose_folder_native(A.engine.state.get(_j)or A.engine.state[_R])
-		if B:A.engine.state[_j]=B;A.engine.state[_l]=_D;A.var_net_dir.set(B);commit_state(A.engine.state);A._update_mirror_btn();A.engine.log(f"Папку мережі змінено на: {B}",_Q)
+		if B:A.engine.state[_j]=B;A.engine.state[_l]=_D;A.var_net_dir.set(B);commit_state(A.engine.state);A._update_dir_buttons();A.engine.log(f"Папку мережі змінено на: {B}",_Q)
 	def toggle_net_dir(A):
-		B=bool(A.var_net_en.get());A.engine.state[_l]=B;commit_state(A.engine.state);A._update_mirror_btn()
+		B=bool(A.var_net_en.get());A.engine.state[_l]=B;commit_state(A.engine.state);A._update_dir_buttons()
 		if B and not A.var_net_dir.get().strip():A.choose_net_dir()
-	def save_net_manual(A):B=A.var_net_dir.get().strip();A.engine.state[_j]=os.path.normpath(os.path.expanduser(B))if B else'';A.engine.state[_l]=bool(A.var_net_en.get())and bool(A.engine.state[_j]);commit_state(A.engine.state);A._update_mirror_btn()
+	def save_net_manual(A):B=A.var_net_dir.get().strip();A.engine.state[_j]=os.path.normpath(os.path.expanduser(B))if B else'';A.engine.state[_l]=bool(A.var_net_en.get())and bool(A.engine.state[_j]);commit_state(A.engine.state);A._update_dir_buttons()
 	def _force_refresh_pcloud_stats(A):
 		with A.engine.lock:
 			if hasattr(A.engine,_A2):A.engine._dest_stats[_g]=_B
@@ -735,11 +720,11 @@ class HomeGridApp(DialogsMixin):
 		if A.engine.state.get(_p)!=B:
 			A.engine.state[_p]=B;commit_state(A.engine.state)
 			if hasattr(A.engine,_AB):A.engine.request_dest_stats_refresh()
-		A._update_mirror_btn()
+		A._update_dir_buttons()
 	def toggle_cloud_quick(A):
 		B=bool(A.var_cld_en.get());A.engine.state[_k]=B
 		if B and not(A.var_cloud_path.get()or'').strip():A.var_cloud_path.set(A.engine.state.get(_p)or _w)
-		commit_state(A.engine.state);A._update_mirror_btn()
+		commit_state(A.engine.state);A._update_dir_buttons()
 		if B:
 			try:A.ent_cld.focus_set();A.ent_cld.icursor(_M)
 			except Exception:0
@@ -1026,7 +1011,7 @@ class HomeGridApp(DialogsMixin):
 				A._last_action_btn_sig=t
 				for u in(A.btn_scan,A.btn_hist,A.btn_conn,A.btn_open_dir,A.btn_start,A.btn_strat):
 					if str(u.cget('state'))!=X:u.configure(state=X);Y=_D
-			A._update_mirror_btn();N=getattr(A.engine,_AR,[])or[]
+			A._update_dir_buttons();N=getattr(A.engine,_AR,[])or[]
 			if hasattr(A,'btn_scan'):
 				v=len(N),H,C
 				if getattr(A,'_last_lan_sig',_B)!=v:A._last_lan_sig=v;G=A._get_palette();w=tr(_A8,C);A.btn_scan.configure(text=f"{w} ({len(N)})"if N else w,fg=G[_K]if N else G[_H]);Y=_D

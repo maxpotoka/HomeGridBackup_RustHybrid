@@ -18,7 +18,6 @@ _V='mtime'
 _U='path'
 _T='size'
 _S='network'
-_R='mirror'
 _Q='Успішно'
 _P=('.zip','.tar.zst')
 _O='ts'
@@ -38,7 +37,7 @@ _B=False
 _A=None
 import atexit,getpass,os,re,shutil,threading,time
 from datetime import datetime
-from core.config import BUILD_DATE,CLI_MODE,HIDDEN_MODE,IS_WSL,NO_CLEAN,SCRIPT_VER,SILENT_MODE,WSL_DISTRO,get_fast_sysinfo,get_log_mirror_dir,get_logs_dir,load_state,write_file_log
+from core.config import BUILD_DATE,CLI_MODE,HIDDEN_MODE,IS_WSL,NO_CLEAN,SCRIPT_VER,SILENT_MODE,WSL_DISTRO,get_fast_sysinfo,get_logs_dir,load_state,write_file_log
 from core.i18n import tr
 _CON_TR_MAP=('Обробка на сервері','Processing on server'),('Систему запущено','System started'),('сховище:','storage:'),('Каталог:','Dir:'),('Перевірку сайту/порту пропущено для','Host/port check skipped for'),('Сервер HGM онлайн','HGM server online'),('Активну сесію підтверджено.','Active session confirmed.'),('Збережена сесія застаріла. Повторний вхід...','Saved session expired. Re-login...'),('Авторизація успішна!','Authorization successful!'),('Авторизацію підтверджено сервером!','Authorization confirmed by server!'),('Збірка архіву на сервері','Building archive on server'),('Етап сервера','Server stage'),('Копіювання бази та файлів','Copying database and files'),('Перевірка файлів','Checking files'),('Стиснення ZIP-архіву','Packing ZIP archive'),('Підготовка на сервері','Preparing on server'),('Архів готовий','Archive ready'),('Завантаження ZIP-архіву з','Downloading ZIP archive from'),('Архів завантажено:','Archive downloaded:'),('Цілісність перевірено','Integrity verified'),('файлів','files'),('файл(ів)','file(s)'),('Збережено','Saved'),('Дзеркальну копію збережено у:','Mirror copy saved to:'),('Попередження: не вдалося скопіювати у дзеркальну папку','Warning: failed to copy to mirror dir'),('Налаштування та ключі захищено збережено.','Settings and keys securely saved.'),('Режим збереження: очищення застарілих архівів пропущено.','Keep mode: old archive cleanup skipped.'),('Переміщено у Кошик:','Moved to Recycle Bin:'),('Видалено з диска назавжди:','Deleted permanently:'),('Очищення застарілих архівів пропущено.','Old archive cleanup skipped.'),('УСПІХ! Резервне копіювання завершено за','SUCCESS! Backup completed in'),('ПОМИЛКА:','ERROR:'),('Адресу не вказано. Запуск автопошуку в LAN...','Address empty. Starting LAN auto-scan...'),('Сканування підмереж:','Scanning subnets:'),('Активні мережеві адаптери LAN не знайдено!','No active LAN network adapters found!'),('Автоматично обрано сервер:','Auto-selected server:'),('Сервер скинув завдання. Повторний запуск збірки...','Server reset job. Restarting build...'),('Збій завантаження','Download failed'),('завантажено лише','downloaded only'),('обрив потоку','stream interrupted'),('Повтор','Retry'),('через','in'),('ICMP Ping до','ICMP Ping to'),("без відповіді, перевірка з'єднання",'no reply, checking connection')
 _CON_TR_SORTED=sorted(_CON_TR_MAP,key=lambda x:len(x),reverse=_D)
@@ -48,7 +47,7 @@ def _to_con_en(txt):
 	A=re.sub('\\bМБ/с\\b','MB/s',A);A=re.sub('\\bКБ/с\\b','KB/s',A);A=re.sub('\\bМБ\\b','MB',A);A=re.sub('\\bмс\\b','ms',A);A=re.sub('(\\d+)\\s*хв\\s*([\\d.]+)\\s*с','\\1m \\2s',A);A=re.sub('(?<=\\d)\\s*с(?=\\b|\\)|\\.)',' s',A);A=re.sub('\\bза\\s+(?=\\d)','in ',A);A=re.sub('\\bіз\\s+(?=\\d)','of ',A);return A
 class BackupEngine:
 	def __init__(A):
-		A.state=load_state();A.lock=threading.Lock();A.cloud_sync_worker_lock=threading.Lock();A._stage_name='';A._stage_t0=time.monotonic();A._stage_wall=time.time();A._op_t0=A._stage_t0;A.is_running=_B;A.show_hw_notice=bool(A.state.get('hw_auto_notice'));A.progress=0;A.indeterminate=_B;A.sys_summary=get_fast_sysinfo();A.stage=tr('Готовий до резервного копіювання',A.state.get(_E,_H));A.pill_text=f"v{SCRIPT_VER} | {BUILD_DATE}";A.pill_type=_K;A.op_history=list(A.state.get(_I)or[]);A._chart_rev=0;A.diag_net='Не перевірено';A.diag_ping='— мс';A.logs=[];A._file_log_buf=[];A._file_log_last_flush=time.monotonic();atexit.register(A.flush_logs);A.modal=_A;A.modal_event=threading.Event();A.modal_result=_A;A.exit_code=0;A.tray_icon=_A;A.tray_spin_idx=0;A.app_ref=_A;A._last_cli_print=_C;A._cli_inline_active=_B;A._storage_stats_cache=_A;A._storage_stats_cache_time=_C;A._storage_stats_cache_dir=_A;A._last_backup_cache=_A;A._last_backup_cache_time=_C;A._last_backup_cache_dir=_A;A._archive_snapshot_cache=_A;A._archive_snapshot_cache_time=_C;A._archive_snapshot_cache_dir=_A;A._dest_stats={'loc':_A,_R:_A,_S:_A,_Z:_A};A._dest_stats_event=threading.Event();A._dest_stats_started=_B;A._log_idx_path=_A;A._log_idx_pos=0;A._log_idx_rows=[];A._log_idx_seen=set();os.makedirs(A.state[_F],exist_ok=_D);B='HIDDEN'if HIDDEN_MODE else'SILENT'if SILENT_MODE else'CLI'if CLI_MODE else'APP';C='Keyring'if A.state.get('storage_backend', 'env')=='keyring'else'.env';A.log(f"Систему запущено (v{SCRIPT_VER} від {BUILD_DATE}, {B}, сховище: {C}). Каталог: {A.state[_F]}",_M)
+		A.state=load_state();A.lock=threading.Lock();A.cloud_sync_worker_lock=threading.Lock();A._stage_name='';A._stage_t0=time.monotonic();A._stage_wall=time.time();A._op_t0=A._stage_t0;A.is_running=_B;A.show_hw_notice=bool(A.state.get('hw_auto_notice'));A.progress=0;A.indeterminate=_B;A.sys_summary=get_fast_sysinfo();A.stage=tr('Готовий до резервного копіювання',A.state.get(_E,_H));A.pill_text=f"v{SCRIPT_VER} | {BUILD_DATE}";A.pill_type=_K;A.op_history=list(A.state.get(_I)or[]);A._chart_rev=0;A.diag_net='Не перевірено';A.diag_ping='— мс';A.logs=[];A._file_log_buf=[];A._file_log_last_flush=time.monotonic();atexit.register(A.flush_logs);A.modal=_A;A.modal_event=threading.Event();A.modal_result=_A;A.exit_code=0;A.tray_icon=_A;A.tray_spin_idx=0;A.app_ref=_A;A._last_cli_print=_C;A._cli_inline_active=_B;A._storage_stats_cache=_A;A._storage_stats_cache_time=_C;A._storage_stats_cache_dir=_A;A._last_backup_cache=_A;A._last_backup_cache_time=_C;A._last_backup_cache_dir=_A;A._archive_snapshot_cache=_A;A._archive_snapshot_cache_time=_C;A._archive_snapshot_cache_dir=_A;A._dest_stats={'loc':_A,_S:_A,_Z:_A};A._dest_stats_event=threading.Event();A._dest_stats_started=_B;A._log_idx_path=_A;A._log_idx_pos=0;A._log_idx_rows=[];A._log_idx_seen=set();os.makedirs(A.state[_F],exist_ok=_D);B='HIDDEN'if HIDDEN_MODE else'SILENT'if SILENT_MODE else'CLI'if CLI_MODE else'APP';C='Keyring'if A.state.get('storage_backend', 'env')=='keyring'else'.env';A.log(f"Систему запущено (v{SCRIPT_VER} від {BUILD_DATE}, {B}, сховище: {C}). Каталог: {A.state[_F]}",_M)
 		if A.state.get('_backup_dir_cfg'):A.log(f"Папка архівів недоступна ({A.state['_backup_dir_cfg']}). Тимчасово використовується домашня папка: {A.state[_F]}",_N)
 		A.log(f"ОС та залізо: {A.sys_summary}",_M);from core.config import AUTO_CLI_FALLBACK as D
 		if D:A.log('Графічний сервер (DISPLAY/WSLg) недоступний — автоматично увімкнено консольний режим (--cli).',_N)
@@ -60,8 +59,8 @@ class BackupEngine:
 			if not A._file_log_buf:return
 			B=list(A._file_log_buf);A._file_log_buf.clear();A._file_log_last_flush=time.monotonic()
 		try:
-			C=get_logs_dir(A.state);D=get_log_mirror_dir(A.state)
-			for E in B:write_file_log(E,C,D)
+			C=get_logs_dir(A.state)
+			for E in B:write_file_log(E,C)
 		except Exception:0
 	def _stage_suffix(A):
 		name=getattr(A,'_stage_name','')
@@ -76,7 +75,7 @@ class BackupEngine:
 			B=list(A._file_log_buf);A._file_log_buf.clear();A._file_log_last_flush=time.monotonic()
 		if line:B.append(line)
 		if B:
-			try:write_file_log(chr(10).join(B),get_logs_dir(A.state),get_log_mirror_dir(A.state))
+			try:write_file_log(chr(10).join(B),get_logs_dir(A.state))
 			except Exception:0
 	def _stage_file_line(A,tag,name,elapsed):
 		en=str(A.state.get(_E,_H))=='en';lb='stage'if en else'етап';u='s'if en else'с';tl='total'if en else'всього';sl='start'if en else'старт'
@@ -110,7 +109,7 @@ class BackupEngine:
 			A._file_log_buf.append(G);F=time.monotonic()
 			if H or len(A._file_log_buf)>=20 or F-A._file_log_last_flush>=4.:D=chr(10).join(A._file_log_buf);A._file_log_buf.clear();A._file_log_last_flush=F
 		if D:
-			try:write_file_log(D,get_logs_dir(A.state),get_log_mirror_dir(A.state))
+			try:write_file_log(D,get_logs_dir(A.state))
 			except Exception:0
 		if CLI_MODE or SILENT_MODE and not HIDDEN_MODE:from console.terminal import _finish_cli_inline as I,_safe_con_write as J;I(A);K=max(0,min(100,int(A.progress)));J(f"[{E}] ({K:3d}%) {_to_con_en(B)}\n")
 		with A.lock:
@@ -175,15 +174,15 @@ class BackupEngine:
 			return{_G:_B}
 		return{_G:_D,'count':F,'mb':round(G/1048576.,1),E:D}
 	def _dest_stats_loop(A):
-		F='net_dir';E='mirror_dir'
+		F='net_dir'
 		while _D:
 			A._dest_stats_event.clear();B=A.state
 			with A.lock:D=dict(getattr(A,'_dest_stats',{})or{})
-			L_st=A._scan_dir_brief(B.get(_F),D.get('loc'))if(B.get(_F)or'').strip()else _A;G=A._scan_dir_brief(B.get(E),D.get(_R))if B.get('mirror_enabled')and(B.get(E)or'').strip()else _A;H=A._scan_dir_brief(B.get(F),D.get(_S))if B.get('net_enabled')and(B.get(F)or'').strip()else _A;C=_A
+			L_st=A._scan_dir_brief(B.get(_F),D.get('loc'))if(B.get(_F)or'').strip()else _A;H=A._scan_dir_brief(B.get(F),D.get(_S))if B.get('net_enabled')and(B.get(F)or'').strip()else _A;C=_A
 			if B.get('cloud_enabled'):
 				try:from core.cloud import get_cloud_dest_stats as I;C=I(B)
 				except Exception:C={_G:_B}
-			with A.lock:A._dest_stats={'loc':L_st,_R:G,_S:H,_Z:C}
+			with A.lock:A._dest_stats={'loc':L_st,_S:H,_Z:C}
 			A._dest_stats_event.wait(15e1)
 	def _stats_threshold_mb(A):
 		sizes=sorted(it[_T]for it in A.get_archive_snapshot()[:3]if it.get(_T,0)>0)

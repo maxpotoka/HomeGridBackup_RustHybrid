@@ -21,21 +21,10 @@ def read_bytes(path):
 
 
 class LocalLogStorageTest(unittest.TestCase):
-    def test_empty_logs_dir_is_local_and_mirror_follows_archives(self):
-        with tempfile.TemporaryDirectory() as td:
-            state = {'logs_dir': '', 'backup_dir': td, 'cloud_save_logs': True}
-            local = C.get_logs_dir(state)
-            self.assertNotEqual(os.path.normcase(local), os.path.normcase(td))
-            self.assertTrue(os.path.isabs(local))
-            self.assertEqual(os.path.normcase(C.get_log_mirror_dir(state)), os.path.normcase(td))
-            state['cloud_save_logs'] = False
-            self.assertIsNone(C.get_log_mirror_dir(state))
-
     def test_explicit_logs_dir_keeps_legacy_location(self):
         with tempfile.TemporaryDirectory() as td:
-            state = {'logs_dir': td, 'backup_dir': 'P:\\', 'cloud_save_logs': True}
+            state = {'logs_dir': td, 'backup_dir': 'P:\\'}
             self.assertEqual(os.path.normcase(C.get_logs_dir(state)), os.path.normcase(td))
-            self.assertIsNone(C.get_log_mirror_dir(state))
 
     def test_trim_removes_binary_garbage_and_keeps_tail(self):
         with tempfile.TemporaryDirectory() as td:
@@ -49,31 +38,6 @@ class LocalLogStorageTest(unittest.TestCase):
             self.assertNotIn(b'\x00', raw)
             raw.decode('utf-8')
             self.assertIn(b'valid tail line', raw)
-
-    def test_repair_mirror_creates_backup_and_migrates_local(self):
-        with tempfile.TemporaryDirectory() as td:
-            local = os.path.join(td, 'local')
-            mirror = os.path.join(td, 'mirror')
-            os.makedirs(local)
-            os.makedirs(mirror)
-            mirror_log = os.path.join(mirror, 'backup.log')
-            with open(mirror_log, 'wb') as stream:
-                stream.write(b'\xac\x0c\x17\x00garbage\xff\n')
-                stream.write(b'[2026-12-09 04:51:06] [INFO] old line 1\n')
-                stream.write(b'\x00\x01junk\n')
-                stream.write(b'[2026-12-09 05:00:00] [OK] old line 2\n')
-            C._log_maintenance(local, mirror)
-            repaired = read_bytes(mirror_log)
-            migrated = read_bytes(os.path.join(local, 'backup.log'))
-            self.assertNotIn(b'\x00', repaired)
-            repaired.decode('utf-8')
-            self.assertIn(b'old line 1', repaired)
-            self.assertIn(b'old line 2', repaired)
-            self.assertIn(b'old line 1', migrated)
-            self.assertIn(b'old line 2', migrated)
-            self.assertTrue(os.path.isfile(os.path.join(local, '.mirror_migrated')))
-            self.assertTrue(any(name.startswith('backup.log.corrupt-') and name.endswith('.bak')
-                                for name in os.listdir(mirror)))
 
     def test_snapshot_is_clean_utf8_with_bom(self):
         with tempfile.TemporaryDirectory() as td:
@@ -98,7 +62,7 @@ class LocalLogStorageTest(unittest.TestCase):
             C.write_file_log('before clear', td)
             path = os.path.join(td, 'backup.log')
             self.assertGreater(os.path.getsize(path), 0)
-            C.clear_file_log(td, None)
+            C.clear_file_log(td)
             self.assertEqual(os.path.getsize(path), 0)
             close_handle(path)
 

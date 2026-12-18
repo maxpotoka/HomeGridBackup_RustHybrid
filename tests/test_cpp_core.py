@@ -563,7 +563,7 @@ class CppLogTest(unittest.TestCase):
         # Lines of varying size, enough to pass the 100 KiB cap several times.
         lines = [f'line {i} ' + ('ж' * (i % 37)) + 'z' * (i % 500) for i in range(1200)]
         for text in lines:
-            self.cfg.write_file_log(text, target_dir=py_dir, mirror_dir=None)
+            self.cfg.write_file_log(text, target_dir=py_dir)
             out = subprocess.run(
                 [BIN, 'log-write', '--dir', cpp_dir, '--text', text, '--ts', '2026-01-01 00:00:00'],
                 capture_output=True, text=True, timeout=60)

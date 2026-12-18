@@ -143,8 +143,6 @@ json load_state(const std::optional<json>& file, const std::string& home,
     B["logs_dir"] = "";
     B["local_enabled"] = true;
     B["download_buf_kb"] = 0;
-    B["mirror_dir"] = "";
-    B["mirror_enabled"] = false;
     B["net_dir"] = "";
     B["net_enabled"] = false;
     B["net_max_archives"] = 0;
@@ -230,9 +228,6 @@ json load_state(const std::optional<json>& file, const std::string& home,
             }
             if (truthy(get("backup_dir"))) B["backup_dir"] = expanduser(strip(py_str(*get("backup_dir"))), home);
             if (truthy(get("logs_dir"))) B["logs_dir"] = expanduser(strip(py_str(*get("logs_dir"))), home);
-            if (truthy(get("mirror_dir"))) B["mirror_dir"] = expanduser(strip(py_str(*get("mirror_dir"))), home);
-            if (const json* v = get("mirror_enabled"); v && v->is_boolean())
-                B["mirror_enabled"] = v->get<bool>() && truthy(&B["mirror_dir"]);
             if (truthy(get("net_dir"))) B["net_dir"] = expanduser(strip(py_str(*get("net_dir"))), home);
             if (const json* v = get("local_enabled"); v && v->is_boolean()) B["local_enabled"] = v->get<bool>();
             // download_buf_kb: int(A.get(k, 0)) with the same fallback as Python.

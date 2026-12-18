@@ -71,14 +71,12 @@ if not is_compiled_app():
 		_py_mm=f"{sys.version_info.major}.{sys.version_info.minor}";_mac_tk=f"brew install python-tk@{_py_mm} && "if'tkinter'in _missing_pkgs else'';_pip_only=[p for p in _missing_pkgs if p!='tkinter'];_mac_pip=f"pip3 install {' '.join(_pip_only)}"if _pip_only else'';_hint_cmd=(f"sudo apt install {' '.join(_apt_pkgs)}"if _apt_pkgs else f"pip install --break-system-packages {' '.join(_missing_pkgs)}")if sys.platform.startswith('linux')else((_mac_tk+_mac_pip).rstrip(' &')if sys.platform=='darwin'else"pip install -r requirements.txt")
 		print(f"[HomeGrid Backup] \u0412\u0456\u0434\u0441\u0443\u0442\u043d\u0456 \u043f\u0430\u043a\u0435\u0442\u0438: {', '.join(_missing_pkgs)}. \u0412\u0441\u0442\u0430\u043d\u043e\u0432\u0456\u0442\u044c \u043a\u043e\u043c\u0430\u043d\u0434\u043e\u044e: {_hint_cmd}",flush=_A)
 from core.backup import run_backup_task
-from core.config import CLI_MODE,GUI_EXPLICIT,GUI_MODE,HIDDEN_MODE,NO_CLEAN,SILENT_MODE,start_log_maintenance
+from core.config import CLI_MODE,GUI_EXPLICIT,GUI_MODE,HIDDEN_MODE,NO_CLEAN,SILENT_MODE
 from core.engine import BackupEngine
 def main():
 	D='server'
 	if(SILENT_MODE or CLI_MODE)and not HIDDEN_MODE:from console.terminal import _init_console_for_cli as G;G()
 	A=BackupEngine();B=A.state;E=bool(NO_CLEAN or not B.get('silent_cleanup',_B))
-	try:start_log_maintenance(B)
-	except Exception:0
 	if CLI_MODE and not GUI_MODE:from console.terminal import _finish_cli_inline as H;run_backup_task(A,B.get(D,''),_B,NO_CLEAN,_B);H(A);sys.exit(A.exit_code)
 	if(SILENT_MODE or HIDDEN_MODE)and not GUI_MODE:
 		if HIDDEN_MODE:from gui.tray import _force_quit_app as I,_start_tray_thread as C;C(A);run_backup_task(A,B.get(D,''),_A,E,_A);I(A,exit_code=A.exit_code)
