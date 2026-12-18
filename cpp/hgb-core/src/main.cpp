@@ -17,6 +17,7 @@
 #include "hgb_sched.h"
 #include "hgb_netutil.h"
 #include "hgb_backup_local.h"
+#include "hgb_ledger.h"
 
 #include <cstdio>
 #include <cstdint>
@@ -433,6 +434,32 @@ int main(int argc, char** argv) {
         hgb::release_dest_lock(require(opts, cmd, "--path"));
         std::printf("{\"ok\":true,\"cmd\":\"lock-release\"}\n");
         return 0;
+    }
+
+    if (cmd == "ledger-meta") {
+        try {
+            std::printf("{\"ok\":true,\"cmd\":\"ledger-meta\",\"meta\":%s}\n",
+                        hgb::archive_meta(require(opts, cmd, "--path")).dump(-1, ' ', false).c_str());
+        } catch (const std::exception& e) {
+            fail(cmd, e.what());
+        }
+        return 0;
+    }
+    if (cmd == "ledger-append") {
+        const nlohmann::json fields = nlohmann::json::parse(require(opts, cmd, "--fields"), nullptr, false);
+        if (fields.is_discarded()) fail(cmd, "invalid --fields JSON");
+        const bool ok = hgb::append_ledger_event(require(opts, cmd, "--dir"), require(opts, cmd, "--event"), fields);
+        if (!ok) fail(cmd, "append failed");
+        std::printf("{\"ok\":true,\"cmd\":\"ledger-append\"}\n");
+        return 0;
+    }
+    if (cmd == "archive-remove") {
+        const bool ok = hgb::remove_archive(require(opts, cmd, "--path"),
+                                            opts.count("--mode") ? opts["--mode"] : "trash",
+                                            opts.count("--reason") ? opts["--reason"] : "",
+                                            require(opts, cmd, "--logs-dir"));
+        std::printf("{\"ok\":%s,\"cmd\":\"archive-remove\"}\n", ok ? "true" : "false");
+        return ok ? 0 : 1;
     }
 
     fail(cmd, "unknown command: " + cmd);

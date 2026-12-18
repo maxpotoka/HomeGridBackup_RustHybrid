@@ -894,3 +894,76 @@ class CppBackupLocalTest(unittest.TestCase):
         self.assertEqual(lp2, lp)
         bk._release_dest_lock(lp2)
         self.assertFalse(os.path.exists(lp))
+
+
+@unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
+class CppLedgerTest(unittest.TestCase):
+    """Compare archive metadata, ledger lines and removal audit with core/files.py."""
+
+    def setUp(self):
+        sys.path.insert(0, ROOT)
+        from core import files
+        self.files = files
+        self._td = tempfile.TemporaryDirectory()
+        self.td = self._td.name
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def _archive(self, name, size=12345):
+        path = os.path.join(self.td, name)
+        with open(path, 'wb') as f:
+            f.write(b'z' * size)
+        os.utime(path, (1700000000, 1700000000))
+        return path
+
+    def test_meta_matches_python(self):
+        for name in ['20261218_101112.zip', 'plain.tar.zst', '20250229_000000.zip', 'bad_name.zip']:
+            path = self._archive(name)
+            py = self.files.archive_file_meta(path)
+            out = _cli('ledger-meta', '--path', path)
+            self.assertEqual(out['meta'], py, name)
+
+    def test_append_matches_python(self):
+        logs = os.path.join(self.td, 'logs')
+        self.files.append_archive_event({'logs_dir': logs}, 'probe', a=1, name='тест')
+        _cli('ledger-append', '--dir', logs, '--event', 'probe', '--fields', json.dumps({'a': 1, 'name': 'тест'}))
+        with open(os.path.join(logs, 'archive_ledger.jsonl'), encoding='utf-8') as f:
+            lines = [json.loads(x) for x in f.read().splitlines()]
+        self.assertEqual(len(lines), 2)
+        for rec in lines:
+            self.assertEqual(rec['event'], 'probe')
+            self.assertEqual({k: rec[k] for k in ('a', 'name')}, {'a': 1, 'name': 'тест'})
+            self.assertRegex(rec['ts'], r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$')
+
+    def test_remove_direct_and_trash_match_python(self):
+        logs_py = os.path.join(self.td, 'logs_py')
+        logs_cpp = os.path.join(self.td, 'logs_cpp')
+        for mode, reason in [('direct', 'dest_rotation'), ('trash', 'manual')]:
+            d_py = os.path.join(self.td, 'py_' + mode)
+            d_cpp = os.path.join(self.td, 'cpp_' + mode)
+            os.makedirs(d_py)
+            os.makedirs(d_cpp)
+            pa = os.path.join(d_py, 'x.zip')
+            ca = os.path.join(d_cpp, 'x.zip')
+            for p in (pa, ca):
+                with open(p, 'wb') as f:
+                    f.write(b'q' * 999)
+                os.utime(p, (1700000000, 1700000000))
+            ok_py = self.files.remove_backup_file(pa, mode, reason, {'logs_dir': logs_py})
+            out = subprocess.run([BIN, 'archive-remove', '--path', ca, '--mode', mode, '--reason', reason,
+                                  '--logs-dir', logs_cpp], capture_output=True, text=True, timeout=60)
+            self.assertEqual(json.loads(out.stdout)['ok'], ok_py, mode)
+            self.assertEqual(os.path.exists(pa), os.path.exists(ca), mode)
+            self.assertEqual(os.path.exists(os.path.join(d_py, '.trash_hgm', 'x.zip')),
+                             os.path.exists(os.path.join(d_cpp, '.trash_hgm', 'x.zip')), mode)
+            def strip(rec):
+                rec = dict(rec)
+                for k in ('ts', 'pid', 'removed_at', 'path'):
+                    rec.pop(k, None)
+                return rec
+            with open(os.path.join(logs_py, 'archive_ledger.jsonl'), encoding='utf-8') as f:
+                py_rec = [strip(json.loads(x)) for x in f.read().splitlines()][-1]
+            with open(os.path.join(logs_cpp, 'archive_ledger.jsonl'), encoding='utf-8') as f:
+                cpp_rec = [strip(json.loads(x)) for x in f.read().splitlines()][-1]
+            self.assertEqual(cpp_rec, py_rec, mode)
