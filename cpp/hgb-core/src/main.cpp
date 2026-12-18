@@ -10,6 +10,7 @@
 #include "hgb_core.h"
 #include "hgb_files.h"
 #include "hgb_config.h"
+#include "hgb_secrets.h"
 #include "hgb_gfs.h"
 #include "hgb_i18n.h"
 
@@ -35,6 +36,10 @@ void print_usage() {
     std::puts("  hgb-core pretty-phase --phase PHASE");
     std::puts("  hgb-core i18n-tr --lang uk|en --text TEXT");
     std::puts("  hgb-core config-load --path FILE --home DIR --device-id HEX32");
+    std::puts("  hgb-core env-read --path FILE");
+    std::puts("  hgb-core env-write --path FILE --state JSON");
+    std::puts("  hgb-core server-auth --op save|apply|remove --url URL --state JSON");
+    std::puts("  hgb-core norm-srv-key --url URL");
     std::puts("  hgb-core --version | --help");
 }
 
@@ -217,6 +222,40 @@ int main(int argc, char** argv) {
         }
         nlohmann::json state = hgb::load_state(file, home, device_id, extra);
         std::printf("{\"ok\":true,\"cmd\":\"config-load\",\"state\":%s}\n", state.dump().c_str());
+        return 0;
+    }
+
+    if (cmd == "env-read") {
+        const std::string path = require(opts, cmd, "--path");
+        nlohmann::json out = nlohmann::json::object();
+        for (const auto& kv : hgb::read_env_secrets(path)) out[kv.first] = kv.second;
+        std::printf("{\"ok\":true,\"cmd\":\"env-read\",\"secrets\":%s}\n", out.dump().c_str());
+        return 0;
+    }
+    if (cmd == "env-write") {
+        const std::string path = require(opts, cmd, "--path");
+        nlohmann::json state = nlohmann::json::parse(require(opts, cmd, "--state"), nullptr, false);
+        if (state.is_discarded()) fail(cmd, "invalid --state JSON");
+        if (!hgb::write_env_secrets(state, path, err)) fail(cmd, err);
+        std::puts("{\"ok\":true,\"cmd\":\"env-write\"}");
+        return 0;
+    }
+    if (cmd == "server-auth") {
+        const std::string op = require(opts, cmd, "--op");
+        const std::string url = require(opts, cmd, "--url");
+        nlohmann::json state = nlohmann::json::parse(require(opts, cmd, "--state"), nullptr, false);
+        if (state.is_discarded()) fail(cmd, "invalid --state JSON");
+        if (op == "save") hgb::save_server_auth(state, url);
+        else if (op == "apply") hgb::apply_server_auth(state, url);
+        else if (op == "remove") hgb::remove_server_auth(state, url);
+        else fail(cmd, "unknown --op: " + op);
+        std::printf("{\"ok\":true,\"cmd\":\"server-auth\",\"state\":%s}\n", state.dump().c_str());
+        return 0;
+    }
+    if (cmd == "norm-srv-key") {
+        const std::string url = require(opts, cmd, "--url");
+        std::printf("{\"ok\":true,\"cmd\":\"norm-srv-key\",\"key\":\"%s\"}\n",
+                    json_escape(hgb::norm_srv_key(url)).c_str());
         return 0;
     }
 

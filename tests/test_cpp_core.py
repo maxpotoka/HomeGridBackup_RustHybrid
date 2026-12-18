@@ -388,5 +388,90 @@ class CppConfigLoadTest(unittest.TestCase):
         self.assertTrue(py['lite_mode'])
 
 
+@unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
+class CppSecretsTest(unittest.TestCase):
+    """Compare the C++ secrets / server-auth helpers with core/config.py."""
+
+    def setUp(self):
+        import sys
+        sys.path.insert(0, ROOT)
+        from core import config
+        self.cfg = config
+        self._td = tempfile.TemporaryDirectory()
+        self.td = self._td.name
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def test_norm_srv_key(self):
+        for url in ['  http://h/  ', 'http://h/!', 'http://h/!/', 'https://x.y!!//', '', '  ']:
+            out = _cli('norm-srv-key', '--url', url)
+            self.assertEqual(out['key'], self.cfg._norm_srv_key(url), repr(url))
+
+    def test_read_env_matches_python(self):
+        path = os.path.join(self.td, '.env')
+        text = ('# comment\n\n  CLIENT_TOKEN = "abc"  \nsession_token=\'s t\'\n'
+                'LOGIN_PIN=1234\nnot a pair\nEDITOR_PIN=""\nOTHER=ignored\nserver_pins_json={"a":1}\n')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+        out = _cli('env-read', '--path', path)
+        self.assertEqual(out['secrets'], self.cfg._read_env_secrets(path))
+
+    def test_read_missing_env(self):
+        path = os.path.join(self.td, 'missing.env')
+        self.assertEqual(_cli('env-read', '--path', path)['secrets'], self.cfg._read_env_secrets(path))
+
+    def test_server_auth_round_trip_matches_python(self):
+        base = {'server': 'http://10.0.0.5/', 'login_pin': '1111', 'editor_pin': '2222',
+                'session_token': 'tok', 'server_pins_json': '', 'dirty': False}
+        url = 'http://10.0.0.5/'
+
+        # save
+        py = dict(base)
+        self.cfg.save_server_auth(py, url)
+        cpp = _cli('server-auth', '--op', 'save', '--url', url,
+                   '--state', json.dumps(base))['state']
+        self.assertEqual(json.loads(cpp['server_pins_json'] or '{}'),
+                         json.loads(py['server_pins_json'] or '{}'))
+        self.assertEqual(cpp['dirty'], py['dirty'])
+
+        # apply into an empty state
+        empty = dict(base, login_pin='', editor_pin='', session_token='')
+        py2 = dict(empty, server_pins_json=py['server_pins_json'])
+        self.cfg.apply_server_auth(py2, url)
+        cpp2 = _cli('server-auth', '--op', 'apply', '--url', url,
+                    '--state', json.dumps(dict(empty, server_pins_json=py['server_pins_json'])))['state']
+        for k in ('login_pin', 'editor_pin', 'session_token'):
+            self.assertEqual(cpp2[k], py2[k], k)
+
+        # remove
+        py3 = dict(py2)
+        self.cfg.remove_server_auth(py3, url)
+        cpp3 = _cli('server-auth', '--op', 'remove', '--url', url,
+                    '--state', json.dumps(dict(py2)))['state']
+        self.assertEqual(json.loads(cpp3['server_pins_json'] or '{}'),
+                         json.loads(py3['server_pins_json'] or '{}'))
+
+    def test_save_clears_entry_when_all_empty(self):
+        url = 'http://h/'
+        state = {'server_pins_json': json.dumps({'http://h': {'lp': 'a', 'ep': '', 'st': ''}}),
+                 'login_pin': '', 'editor_pin': '', 'session_token': '', 'dirty': False}
+        py = dict(state)
+        self.cfg.save_server_auth(py, url)
+        cpp = _cli('server-auth', '--op', 'save', '--url', url, '--state', json.dumps(state))['state']
+        self.assertEqual(cpp['server_pins_json'], py['server_pins_json'])
+
+    def test_env_write_round_trip(self):
+        state = {'client_token': 'c', 'session_token': 's', 'login_pin': '1', 'editor_pin': '2',
+                 'server_pins_json': '{"k":1}'}
+        path = os.path.join(self.td, '.env')
+        out = subprocess.run([BIN, 'env-write', '--path', path, '--state', json.dumps(state)],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stdout)
+        self.assertEqual(self.cfg._read_env_secrets(path),
+                         {'client_token': 'c', 'session_token': 's', 'login_pin': '1',
+                          'editor_pin': '2', 'server_pins_json': '{"k":1}'})
+
+
 if __name__ == '__main__':
     unittest.main()
