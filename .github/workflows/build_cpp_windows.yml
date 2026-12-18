@@ -41,22 +41,27 @@ jobs:
         run: cmake --build build --parallel 2
       - name: Test
         shell: pwsh
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          $env:PATH = "C:\vcpkg\installed\x64-windows\bin;$env:PATH"
+          ctest --test-dir build --output-on-failure
       - name: Package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
           Copy-Item build\homegrid-backup-cpp.exe release\homegrid-backup-cpp.exe
+          windeployqt --release --no-translations --dir release release\homegrid-backup-cpp.exe
+          Copy-Item C:\vcpkg\installed\x64-windows\bin\*.dll release\ -Force
+          Compress-Archive -Path release\* -DestinationPath homegrid-backup-cpp-windows-x64.zip -Force
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: homegrid-backup-cpp-windows-x64
-          path: release/homegrid-backup-cpp.exe
+          path: homegrid-backup-cpp-windows-x64.zip
       - name: Publish C++ Windows release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: cpp-win10-x64-latest
           name: HomeGrid Backup C++ - Windows x64
           body: Native C++/Qt Windows build.
-          files: release/homegrid-backup-cpp.exe
+          files: homegrid-backup-cpp-windows-x64.zip
           make_latest: false
