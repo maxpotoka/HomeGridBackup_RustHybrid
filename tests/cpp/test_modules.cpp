@@ -18,6 +18,7 @@ int main(int argc, char* argv[]) {
 
     std::cerr << "test: before integrity" << std::endl;
     IntegrityResult result;
+    std::cerr << "test: result created" << std::endl;
     verifyIntegrity(path, result);
     std::cerr << "test: after integrity" << std::endl;
     if (!result.ok) return 3;
