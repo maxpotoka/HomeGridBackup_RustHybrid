@@ -150,15 +150,6 @@ json load_state(const std::optional<json>& file, const std::string& home,
     B["net_max_archives"] = 0;
     B["net_max_size_gb"] = 0.0;
     B["net_fit_free_space"] = true;
-    B["journal_sync_target"] = "auto";
-    B["cloud_enabled"] = false;
-    B["cloud_remote"] = "pcloud";
-    B["cloud_save_archives"] = true;
-    B["cloud_save_logs"] = true;
-    B["cloud_max_archives"] = 0;
-    B["cloud_max_size_gb"] = 0.0;
-    B["cloud_fit_free_space"] = true;
-    B["cloud_path"] = "HomeGridBackup";
     B["device_id"] = device_id;
     B["keep_last_count"] = 5;
     B["daily_days"] = 7;
@@ -179,8 +170,6 @@ json load_state(const std::optional<json>& file, const std::string& home,
     B["lite_mode"] = false;
     B["hw_checked"] = false;
     B["hw_auto_notice"] = "";
-    B["global_speed_optin"] = false;
-    B["d1_use_cache"] = true;
     B["show_bottleneck"] = true;
     B["copy_buf_kb"] = 0;
     B["stats_min_archive_mb"] = 0.0;
@@ -198,6 +187,8 @@ json load_state(const std::optional<json>& file, const std::string& home,
     B["sched_wake"] = false;
     B["sched_missed"] = true;
     B["sched_prio"] = 6;
+    B["global_speed_optin"] = false;
+    B["d1_use_cache"] = true;
     B["dirty"] = false;
 
     json A = json::object();
@@ -262,16 +253,6 @@ json load_state(const std::optional<json>& file, const std::string& home,
                 B["net_max_size_gb"] = std::max(0.0, py_float(a["net_max_size_gb"]));
             if (const json* v = get("net_fit_free_space"); v && v->is_boolean())
                 B["net_fit_free_space"] = v->get<bool>();
-            B["journal_sync_target"] = "auto";
-            B["cloud_enabled"] = false;
-            if (const json* v = get("cloud_remote"); v && v->is_string()) {
-                std::string s = strip(v->get<std::string>());
-                B["cloud_remote"] = s.empty() ? std::string("pcloud") : s;
-            }
-            if (const json* v = get("cloud_path"); v && v->is_string()) {
-                std::string s = strip(v->get<std::string>());
-                B["cloud_path"] = s.empty() ? std::string("HomeGridBackup") : s;
-            }
             if (const json* v = get("device_id"); v && v->is_string() &&
                 std::regex_match(v->get<std::string>(), std::regex("[0-9a-f]{32}")))
                 B["device_id"] = v->get<std::string>();
@@ -315,9 +296,7 @@ json load_state(const std::optional<json>& file, const std::string& home,
                 std::find(kValidTray.begin(), kValidTray.end(), v->get<std::string>()) != kValidTray.end())
                 B["tray_backend"] = v->get<std::string>();
             for (const char* k : {"lite_mode", "hw_checked", "silent_cleanup", "silent_sec_digits",
-                                  "sched_missed", "sched_wake", "tray_enabled", "cloud_save_archives",
-                                  "cloud_save_logs", "cloud_fit_free_space", "global_speed_optin",
-                                  "d1_use_cache", "show_bottleneck", "stats_min_archive_mb",
+                                  "sched_missed", "sched_wake", "tray_enabled", "show_bottleneck", "global_speed_optin", "d1_use_cache", "stats_min_archive_mb",
                                   "stats_min_ratio", "chart_fixed_y"}) {
                 if (const json* v = get(k); v && v->is_boolean()) B[k] = v->get<bool>();
             }
@@ -343,8 +322,6 @@ json load_state(const std::optional<json>& file, const std::string& home,
                 long long p = v->get<long long>();
                 if (p == 2 || p == 4 || p == 5 || p == 6 || p == 7 || p == 8 || p == 9) B["sched_prio"] = p;
             }
-            if (const json* v = get("cloud_max_size_gb"); v && v->is_number() && v->get<double>() >= 0)
-                B["cloud_max_size_gb"] = round_to(v->get<double>(), 2);
             if (const json* v = get("stats_min_archive_mb"); v && v->is_number() && v->get<double>() >= 0)
                 B["stats_min_archive_mb"] = round_to(v->get<double>(), 1);
             if (const json* v = get("stats_min_ratio"); v && v->is_number() &&
@@ -364,7 +341,7 @@ json load_state(const std::optional<json>& file, const std::string& home,
                     B["copy_buf_kb"] = c;
             }
             for (const char* k : {"keep_last_count", "daily_days", "today_max", "weekly_count",
-                                  "monthly_count", "yearly_count", "cloud_max_archives"}) {
+                                  "monthly_count", "yearly_count", }) {
                 if (const json* v = get(k); v && v->is_number_integer() && v->get<long long>() >= 0)
                     B[k] = v->get<long long>();
             }

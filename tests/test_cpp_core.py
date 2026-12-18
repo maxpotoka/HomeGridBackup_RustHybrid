@@ -298,6 +298,13 @@ class CppI18nTest(unittest.TestCase):
 
 
 
+# File-cloud features (pCloud sync and cloud archive copies) are not ported. The shared
+# speed-statistics database (global_speed_optin, d1_use_cache) is kept.
+CLOUD_ONLY_KEYS = {'cloud_enabled', 'cloud_remote', 'cloud_path', 'cloud_save_archives',
+                   'cloud_save_logs', 'cloud_max_archives', 'cloud_max_size_gb',
+                   'cloud_fit_free_space', 'journal_sync_target'}
+
+
 @unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
 class CppConfigLoadTest(unittest.TestCase):
     """Compare C++ load_state with core/config.py load_state (config.json part)."""
@@ -367,7 +374,8 @@ class CppConfigLoadTest(unittest.TestCase):
                     args += ['--path', cfg_path]
                 out = _cli(*args)
                 cpp = out['state']
-                py_clean = {k: v for k, v in py.items()}
+                # Pure file-cloud keys are not ported (see cpp/hgb-core/README.md).
+                py_clean = {k: v for k, v in py.items() if k not in CLOUD_ONLY_KEYS}
                 self.assertEqual(sorted(cpp), sorted(py_clean))
                 for k in py_clean:
                     self.assertEqual(cpp[k], py_clean[k], k)
