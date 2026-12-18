@@ -6,6 +6,7 @@
 #include <QNetworkAccessManager>
 #include <QString>
 #include <QUrl>
+#include <QStringList>
 
 struct HttpResult {
     bool ok = false;
@@ -29,3 +30,6 @@ private:
     AppConfig* config_;
     QNetworkAccessManager manager_;
 };
+
+QStringList scanLanServers(int port = 18899, int timeoutMs = 200);
+int pingTcpPort(const QString& host, int port, int timeoutMs = 1000);

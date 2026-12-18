@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QJsonArray>
 
 struct AppConfig {
     QString server;
@@ -17,6 +18,13 @@ struct AppConfig {
     QString cloudRemote = "pcloud";
     QString cloudPath = "HomeGridBackup";
     QString archiveFormat = "auto";
+    QString scheduleTime = "03:00";
+    QString deleteMode = "trash";
+    QString downloadLimit = "unlimited";
+    QString uiScale = "auto";
+    int copyBufferKb = 1024;
+    int dlChunkMb = 0;
+    QJsonArray operationHistory;
     bool localEnabled = true;
     bool mirrorEnabled = false;
     bool networkEnabled = false;

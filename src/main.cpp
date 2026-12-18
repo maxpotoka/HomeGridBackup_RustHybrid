@@ -25,6 +25,8 @@
 #include <QTimer>
 #include <QThread>
 #include <QWidget>
+#include <QMenuBar>
+#include <QAction>
 
 #include <openssl/sha.h>
 #include <zlib.h>
@@ -44,6 +46,9 @@
 #include "I18n.h"
 #include "Files.h"
 #include "Tray.h"
+#include "UiDialogs.h"
+#include "Network.h"
+#include <QSharedMemory>
 
 namespace fs = std::filesystem;
 
@@ -182,13 +187,6 @@ static bool copyFileBuffered(const QString& src, const QString& dst,
     out.flush();
     return true;
 }
-
-struct HttpResult {
-    bool ok = false;
-    int status = 0;
-    QByteArray body;
-    QString error;
-};
 
 class HttpClient {
 public:
@@ -525,6 +523,67 @@ public:
         setWindowTitle("HomeGrid Backup C++");
         resize(760, 500);
 
+        cppConfig_.server = config_.server;
+        cppConfig_.loginPin = config_.loginPin;
+        cppConfig_.editorPin = config_.editorPin;
+        cppConfig_.sessionToken = config_.sessionToken;
+        cppConfig_.clientToken = config_.clientToken;
+        cppConfig_.backupDir = config_.backupDir;
+        cppConfig_.mirrorDir = config_.mirrorDir;
+        cppConfig_.localEnabled = config_.localEnabled;
+        cppConfig_.mirrorEnabled = config_.mirrorEnabled;
+        cppConfig_.noClean = config_.noClean;
+        cppConfig_.keepLast = config_.keepLast;
+        cppConfig_.language = config_.language;
+
+        auto* fileMenu = menuBar()->addMenu("File");
+        QAction* openFolder = fileMenu->addAction("Open backup folder");
+        connect(openFolder, &QAction::triggered, this, [this]() {
+            openPathNative(cppConfig_.backupDir);
+        });
+        QAction* exitAction = fileMenu->addAction("Exit");
+        connect(exitAction, &QAction::triggered, this, &QWidget::close);
+        auto* toolsMenu = menuBar()->addMenu("Tools");
+        QAction* settingsAction = toolsMenu->addAction("Settings");
+        connect(settingsAction, &QAction::triggered, this, [this]() {
+            SettingsDialog dialog(cppConfig_, this);
+            dialog.exec();
+        });
+        QAction* statsAction = toolsMenu->addAction("Statistics");
+        connect(statsAction, &QAction::triggered, this, [this]() {
+            StatsDialog dialog(cppConfig_, this);
+            dialog.exec();
+        });
+        QAction* operationsAction = toolsMenu->addAction("Operations");
+        connect(operationsAction, &QAction::triggered, this, [this]() {
+            OperationsDialog dialog(cppConfig_, this);
+            dialog.exec();
+        });
+        QAction* analyzerAction =
+            toolsMenu->addAction("GFS / SHA-256 Analyzer");
+        connect(analyzerAction, &QAction::triggered, this, [this]() {
+            AnalyzerDialog dialog(cppConfig_, this);
+            dialog.exec();
+        });
+        QAction* reportAction = toolsMenu->addAction("Report");
+        connect(reportAction, &QAction::triggered, this, [this]() {
+            ReportDialog dialog(cppConfig_, this);
+            dialog.exec();
+        });
+        QAction* lanAction = toolsMenu->addAction("Scan LAN");
+        connect(lanAction, &QAction::triggered, this, [this]() {
+            log_->append("Scanning LAN for HomeGrid Monitor...");
+            std::thread([this]() {
+                QStringList servers = scanLanServers();
+                QString text = servers.isEmpty()
+                    ? "No servers found."
+                    : "Found: " + servers.join(", ");
+                QMetaObject::invokeMethod(this, [this, text]() {
+                    log_->append(text);
+                }, Qt::QueuedConnection);
+            }).detach();
+        });
+
         auto* central = new QWidget(this);
         auto* layout = new QVBoxLayout(central);
         server_ = new QLineEdit(config_.server, central);
@@ -581,6 +640,7 @@ private:
     }
 
     Config config_;
+    AppConfig cppConfig_;
     QLineEdit* server_ = nullptr;
     QLineEdit* pin_ = nullptr;
     QProgressBar* progress_ = nullptr;
@@ -684,6 +744,12 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     app.setApplicationName("HomeGrid Backup C++");
     app.setApplicationVersion(APP_VERSION);
+
+    QSharedMemory singleInstance("HomeGridBackupCppSingleInstance");
+    if (!singleInstance.create(1) && singleInstance.attach()) {
+        std::cerr << "Another instance is already running\n";
+        return 0;
+    }
 
     MainWindow window(config);
     window.show();

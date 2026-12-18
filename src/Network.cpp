@@ -7,6 +7,11 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QTimer>
+#include <QTcpSocket>
+#include <QElapsedTimer>
+#include <QHostAddress>
+#include <QNetworkInterface>
+#include <QAbstractSocket>
 
 NetworkClient::NetworkClient(AppConfig* config)
     : config_(config) {
@@ -128,4 +133,37 @@ bool NetworkClient::download(
                   .toInt() < 400;
     reply->deleteLater();
     return ok;
+}
+
+int pingTcpPort(const QString& host, int port, int timeoutMs) {
+    QTcpSocket socket;
+    QElapsedTimer timer;
+    timer.start();
+    socket.connectToHost(host, static_cast<quint16>(port));
+    if (!socket.waitForConnected(timeoutMs)) return -1;
+    return static_cast<int>(timer.elapsed());
+}
+
+QStringList scanLanServers(int port, int timeoutMs) {
+    QStringList found;
+    for (const QNetworkInterface& iface :
+         QNetworkInterface::allInterfaces()) {
+        if (!(iface.flags() & QNetworkInterface::IsUp)) continue;
+        if (!(iface.flags() & QNetworkInterface::IsRunning)) continue;
+        for (const QNetworkAddressEntry& entry :
+             iface.addressEntries()) {
+            QHostAddress address = entry.ip();
+            if (address.protocol() != QAbstractSocket::IPv4Protocol)
+                continue;
+            QString base =
+                address.toString().section('.', 0, 2) + ".";
+            for (int i = 1; i < 255; ++i) {
+                QString host = base + QString::number(i);
+                if (pingTcpPort(host, port, timeoutMs) >= 0)
+                    found.append(host);
+            }
+        }
+    }
+    found.removeDuplicates();
+    return found;
 }

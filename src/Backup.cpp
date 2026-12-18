@@ -191,6 +191,16 @@ bool runCppBackup(AppConfig& config,
     }
 
     applyGfsRetention(config);
+    QJsonObject operation;
+    operation["ts"] =
+        QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
+    operation["status"] = "ok";
+    operation["archive"] = finalPath;
+    operation["size_mb"] =
+        QFileInfo(finalPath).size() / 1048576.0;
+    config.operationHistory.prepend(operation);
+    while (config.operationHistory.size() > 25)
+        config.operationHistory.removeLast();
     saveAppConfig(config);
     progress(context, progressCallback, 100, "Backup completed");
     report(context, logCallback, "Backup completed: " + finalPath);
