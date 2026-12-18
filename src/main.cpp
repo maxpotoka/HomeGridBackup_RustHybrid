@@ -1,6 +1,5 @@
 #include <QApplication>
 #include <QCoreApplication>
-#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -28,6 +27,7 @@
 #include <QMenuBar>
 #include <QAction>
 
+#include <openssl/sha.h>
 #include <zlib.h>
 
 #include <atomic>
@@ -145,23 +145,26 @@ static VerifyResult verifyFile(const QString& path) {
         return r;
     }
 
-    QCryptographicHash sha(QCryptographicHash::Sha256);
+    SHA256_CTX sha;
+    SHA256_Init(&sha);
     uLong crc = crc32(0L, Z_NULL, 0);
     quint64 total = 0;
-    char buffer[1024 * 1024];
+    QByteArray buffer(1024 * 1024, '\0');
 
     while (true) {
-        qint64 n = file.read(buffer, sizeof(buffer));
+        qint64 n = file.read(buffer.data(), buffer.size());
         if (n <= 0) break;
-        sha.addData(buffer, static_cast<int>(n));
-        crc = crc32(crc, reinterpret_cast<const Bytef*>(buffer),
+        SHA256_Update(&sha, buffer.constData(), static_cast<size_t>(n));
+        crc = crc32(crc, reinterpret_cast<const Bytef*>(buffer.constData()),
                     static_cast<uInt>(n));
         total += static_cast<quint64>(n);
     }
 
+    unsigned char digest[SHA256_DIGEST_LENGTH];
+    SHA256_Final(digest, &sha);
     r.bytes = total;
     r.crc32 = QString("%1").arg(static_cast<uint>(crc), 8, 16, QLatin1Char('0')).toLower();
-    r.sha256 = sha.result().toHex();
+    r.sha256 = QByteArray(reinterpret_cast<char*>(digest), SHA256_DIGEST_LENGTH).toHex();
     r.ok = true;
     return r;
 }
@@ -660,8 +663,7 @@ static int runCli(Config& config, const QStringList& args) {
     if (args.contains("--verify") && args.size() >= 3) {
         int index = args.indexOf("--verify");
         QString path = args.value(index + 1);
-        IntegrityResult r;
-        verifyIntegrity(path, r);
+        IntegrityResult r = verifyIntegrity(path);
         if (!r.ok) {
             std::cerr << r.error.toStdString() << '\n';
             return 1;

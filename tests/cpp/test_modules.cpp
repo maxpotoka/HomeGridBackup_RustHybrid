@@ -3,7 +3,6 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QTemporaryDir>
-#include <iostream>
 
 int main(int argc, char* argv[]) {
     QCoreApplication app(argc, argv);
@@ -16,11 +15,7 @@ int main(int argc, char* argv[]) {
     file.write("abc");
     file.close();
 
-    std::cerr << "test: before integrity" << std::endl;
-    IntegrityResult result;
-    std::cerr << "test: result created" << std::endl;
-    verifyIntegrity(path, result);
-    std::cerr << "test: after integrity" << std::endl;
+    IntegrityResult result = verifyIntegrity(path);
     if (!result.ok) return 3;
     if (result.bytes != 3) return 4;
     if (result.crc32 != "352441c2") return 5;
@@ -30,8 +25,7 @@ int main(int argc, char* argv[]) {
 
     QString copyPath = dir.filePath("abc-copy.txt");
     if (!copyBuffered(path, copyPath)) return 7;
-    IntegrityResult copyResult;
-    verifyIntegrity(copyPath, copyResult);
+    IntegrityResult copyResult = verifyIntegrity(copyPath);
     if (!copyResult.ok || copyResult.sha256 != result.sha256) return 8;
     return 0;
 }

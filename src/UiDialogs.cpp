@@ -191,8 +191,7 @@ AnalyzerDialog::AnalyzerDialog(const AppConfig& config,
     int row = 0;
     for (const QString& name : names) {
         QString path = dir.filePath(name);
-        IntegrityResult result;
-        verifyIntegrity(path, result);
+        IntegrityResult result = verifyIntegrity(path);
         table->setItem(row, 0, new QTableWidgetItem(name));
         table->setItem(row, 1,
                        new QTableWidgetItem(result.crc32));
@@ -225,8 +224,7 @@ ReportDialog::ReportDialog(const AppConfig& config,
         text->setPlainText("No backup archives found.");
     } else {
         QString latest = dir.filePath(names.first());
-        IntegrityResult result;
-        verifyIntegrity(latest, result);
+        IntegrityResult result = verifyIntegrity(latest);
         text->setPlainText(
             QString("Latest archive: %1\nSize: %2 MB\n"
                     "CRC32: %3\nSHA-256: %4\nStatus: %5")

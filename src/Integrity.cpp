@@ -1,48 +1,43 @@
 #include "Integrity.h"
 
-#include <QCryptographicHash>
 #include <QFile>
-#include <iostream>
+#include <openssl/sha.h>
 #include <zlib.h>
 
-void verifyIntegrity(const QString& path, IntegrityResult& r) {
-    std::cerr << "integrity: begin" << std::endl;
+IntegrityResult verifyIntegrity(const QString& path) {
+    IntegrityResult r;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         r.error = "Cannot open " + path;
-        return;
+        return r;
     }
-    std::fprintf(stderr, "integrity: file opened\n");
 
-    QCryptographicHash sha(QCryptographicHash::Sha256);
-    std::fprintf(stderr, "integrity: hash created\n");
+    SHA256_CTX sha;
+    SHA256_Init(&sha);
     uLong crc = crc32(0L, Z_NULL, 0);
-    std::fprintf(stderr, "integrity: crc initialized\n");
-    char buffer[1024 * 1024];
+    QByteArray buffer(1024 * 1024, '\0');
     quint64 total = 0;
 
     while (true) {
-        qint64 n = file.read(buffer, sizeof(buffer));
+        qint64 n = file.read(buffer.data(), buffer.size());
         if (n <= 0) break;
-        std::fprintf(stderr, "integrity: file read\n");
-        sha.addData(buffer, static_cast<int>(n));
-        std::fprintf(stderr, "integrity: hash updated\n");
-        crc = crc32(crc, reinterpret_cast<const Bytef*>(buffer),
+        SHA256_Update(&sha, buffer.constData(), static_cast<size_t>(n));
+        crc = crc32(crc, reinterpret_cast<const Bytef*>(buffer.constData()),
                     static_cast<uInt>(n));
-        std::fprintf(stderr, "integrity: crc updated\n");
         total += static_cast<quint64>(n);
     }
 
-    std::fprintf(stderr, "integrity: calculating result\n");
-    const QByteArray digest = sha.result();
-    std::fprintf(stderr, "integrity: hash finalized\n");
+    unsigned char digest[SHA256_DIGEST_LENGTH];
+    SHA256_Final(digest, &sha);
     r.ok = true;
     r.bytes = total;
     r.crc32 = QString("%1")
                   .arg(static_cast<uint>(crc), 8, 16, QLatin1Char('0'))
                   .toLower();
-    r.sha256 = digest.toHex();
-    std::fprintf(stderr, "integrity: result built\n");
+    r.sha256 =
+        QByteArray(reinterpret_cast<char*>(digest),
+                   SHA256_DIGEST_LENGTH).toHex();
+    return r;
 }
 
 bool copyBuffered(const QString& source, const QString& destination,

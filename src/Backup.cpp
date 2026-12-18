@@ -164,8 +164,7 @@ bool runCppBackup(AppConfig& config,
         return false;
     }
     progress(context, progressCallback, 92, "Verifying archive");
-    IntegrityResult integrity;
-    verifyIntegrity(finalPath, integrity);
+    IntegrityResult integrity = verifyIntegrity(finalPath);
     if (!integrity.ok) {
         *error = integrity.error;
         return false;
