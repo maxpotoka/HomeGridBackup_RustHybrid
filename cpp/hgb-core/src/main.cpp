@@ -18,6 +18,7 @@
 #include "hgb_netutil.h"
 #include "hgb_backup_local.h"
 #include "hgb_ledger.h"
+#include "hgb_pathutil.h"
 
 #include <cstdio>
 #include <cstdint>
@@ -459,6 +460,24 @@ int main(int argc, char** argv) {
                                             opts.count("--reason") ? opts["--reason"] : "",
                                             require(opts, cmd, "--logs-dir"));
         std::printf("{\"ok\":%s,\"cmd\":\"archive-remove\"}\n", ok ? "true" : "false");
+        return ok ? 0 : 1;
+    }
+
+    if (cmd == "path-copy-buf") {
+        const int kb = std::atoi(require(opts, cmd, "--kb").c_str());
+        const bool slow = require(opts, cmd, "--slow") == "1";
+        std::printf("{\"ok\":true,\"cmd\":\"path-copy-buf\",\"bytes\":%zu}\n", hgb::copy_buf_bytes(kb, slow));
+        return 0;
+    }
+    if (cmd == "path-slow") {
+        const std::string path = opts.count("--path") ? opts["--path"] : "";
+        std::printf("{\"ok\":true,\"cmd\":\"path-slow\",\"slow\":%s}\n", hgb::is_slow_or_cloud_path(path) ? "true" : "false");
+        return 0;
+    }
+    if (cmd == "path-move") {
+        const std::size_t buf = static_cast<std::size_t>(std::strtoull(require(opts, cmd, "--buf").c_str(), nullptr, 10));
+        const bool ok = hgb::move_to_dest(require(opts, cmd, "--src"), require(opts, cmd, "--dst"), buf);
+        std::printf("{\"ok\":%s,\"cmd\":\"path-move\"}\n", ok ? "true" : "false");
         return ok ? 0 : 1;
     }
 

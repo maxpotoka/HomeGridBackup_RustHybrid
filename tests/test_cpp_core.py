@@ -967,3 +967,50 @@ class CppLedgerTest(unittest.TestCase):
             with open(os.path.join(logs_cpp, 'archive_ledger.jsonl'), encoding='utf-8') as f:
                 cpp_rec = [strip(json.loads(x)) for x in f.read().splitlines()][-1]
             self.assertEqual(cpp_rec, py_rec, mode)
+
+
+@unittest.skipIf(BIN is None, 'C++ hgb-core binary not built')
+class CppPathUtilTest(unittest.TestCase):
+    """Compare copy-buffer sizing, slow-path rules and move with core/backup.py."""
+
+    def setUp(self):
+        sys.path.insert(0, ROOT)
+        from core import backup
+        self.bk = backup
+        self._td = tempfile.TemporaryDirectory()
+        self.td = self._td.name
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def test_copy_buf_matches_python(self):
+        for kb in [-5, 0, 1, 31, 32, 64, 4096, 65536, 70000]:
+            for slow in (False, True):
+                out = _cli('path-copy-buf', '--kb', str(kb), '--slow', '1' if slow else '0')
+                self.assertEqual(out['bytes'], self.bk._copy_buf_bytes({'copy_buf_kb': kb}, slow), (kb, slow))
+
+    def test_slow_path_matches_python(self):
+        cases = ['', '/mnt/nas/backups', '/home/u/Dropbox/a', '//server/share/x', '\\\\server\\share',
+                 '/home/u/backup', '/media/usb/x', '~/OneDrive/x', '/home/u/pCloud/y', '/run/user/1000/gvfs/x',
+                 '/Users/u/Library/CloudStorage/x', 'relative/path', '/var/data/ICLOUD/sub']
+        for p in cases:
+            out = _cli('path-slow', '--path', p)
+            self.assertEqual(out['slow'], self.bk._is_slow_or_cloud_path(p), repr(p))
+
+    def test_move_matches_python(self):
+        for name, content in [('a.zip', b'abc' * 1000), ('big.tar.zst', b'z' * 300000)]:
+            src_py = os.path.join(self.td, 'py_' + name)
+            src_cpp = os.path.join(self.td, 'cpp_' + name)
+            dst_py = os.path.join(self.td, 'py_dst_' + name)
+            dst_cpp = os.path.join(self.td, 'cpp_dst_' + name)
+            for p in (src_py, src_cpp):
+                with open(p, 'wb') as f:
+                    f.write(content)
+            self.bk._move_to_dest(src_py, dst_py, 65536)
+            out = subprocess.run([BIN, 'path-move', '--src', src_cpp, '--dst', dst_cpp, '--buf', '65536'],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertTrue(json.loads(out.stdout)['ok'])
+            for a, b in [(src_py, src_cpp), (dst_py, dst_cpp)]:
+                self.assertEqual(os.path.exists(a), os.path.exists(b), name)
+            with open(dst_cpp, 'rb') as f:
+                self.assertEqual(f.read(), content)
