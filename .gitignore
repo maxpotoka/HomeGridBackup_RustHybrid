@@ -116,7 +116,9 @@ __pycache__/
 !/.github/workflows/build_windows10.yml
 !/.github/workflows/build_windows7.yml
 !/.github/workflows/build_rust_core.yml
-!/.github/workflows/build_cpp.yml
+!/.github/workflows/build_cpp_ubuntu.yml
+!/.github/workflows/build_cpp_windows.yml
+!/.github/workflows/build_cpp_macos.yml
 
 # Гибридное Rust-ядро (исходники; target/ и бинарники не коммитим)
 !/rust_core/

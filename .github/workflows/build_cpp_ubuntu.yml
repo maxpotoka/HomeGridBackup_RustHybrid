@@ -1,0 +1,36 @@
+name: Build C++ HomeGrid Backup for Ubuntu
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v-cpp-*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-cpp-ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ubuntu dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qtbase5-dev libssl-dev zlib1g-dev cmake ninja-build
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --parallel 2
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Package
+        run: |
+          mkdir -p release
+          cp build/homegrid-backup-cpp release/homegrid-backup-cpp
+          tar -C release -czf homegrid-backup-cpp-ubuntu-x86_64.tar.gz homegrid-backup-cpp
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: homegrid-backup-cpp-ubuntu-x86_64
+          path: homegrid-backup-cpp-ubuntu-x86_64.tar.gz

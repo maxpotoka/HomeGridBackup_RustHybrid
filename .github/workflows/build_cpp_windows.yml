@@ -1,0 +1,50 @@
+name: Build C++ HomeGrid Backup for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v-cpp-*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-cpp-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 5
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "5.15.2"
+          host: "windows"
+          target: "desktop"
+          arch: "win64_msvc2019_64"
+      - name: Install native dependencies
+        shell: pwsh
+        run: C:\vcpkg\vcpkg.exe install openssl:x64-windows zlib:x64-windows
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$env:Qt5_DIR" `
+            -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --config Release --parallel 2
+      - name: Test
+        shell: pwsh
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item build\Release\homegrid-backup-cpp.exe release\homegrid-backup-cpp.exe
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: homegrid-backup-cpp-windows-x64
+          path: release/homegrid-backup-cpp.exe
