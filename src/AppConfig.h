@@ -33,6 +33,8 @@ struct AppConfig {
     int yearlyCount = 3;
     bool schedMissed = true;
     bool schedWake = false;
+    double minArchiveMb = 0.0;
+    double minRatio = 0.0;
 };
 
 AppConfig loadAppConfig();

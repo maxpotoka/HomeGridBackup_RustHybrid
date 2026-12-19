@@ -858,7 +858,8 @@ private:
                                  .value("lastBackup").toString();
         lastLbl_->setText(T("Останній бекап: ", "Last backup: ") +
                           (last.isEmpty() ? QStringLiteral("—") : last));
-        kpi_->setText(T("Бекапів: —", "Backups: —"));
+        int archives = QDir(dir).entryList({"*.zip", "*.tar.zst"}, QDir::Files).size();
+        kpi_->setText(T("Бекапів: ", "Backups: ") + QString::number(archives));
     }
 
     void refreshFavorites() {

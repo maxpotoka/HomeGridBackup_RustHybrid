@@ -51,6 +51,8 @@ AppConfig loadAppConfig() {
     c.yearlyCount = o.value("yearly_count").toInt(3);
     c.schedMissed = o.value("sched_missed").toBool(true);
     c.schedWake = o.value("sched_wake").toBool(false);
+    c.minArchiveMb = o.value("stats_min_archive_mb").toDouble(0.0);
+    c.minRatio = o.value("stats_min_ratio").toDouble(0.0);
     c.scheduleTime = o.value("sched_time").toString("03:00");
     c.deleteMode = o.value("delete_mode").toString("trash");
     c.downloadLimit = o.value("download_limit").toString("unlimited");
@@ -82,6 +84,8 @@ bool saveAppConfig(const AppConfig& c) {
     o["yearly_count"] = c.yearlyCount;
     o["sched_missed"] = c.schedMissed;
     o["sched_wake"] = c.schedWake;
+    o["stats_min_archive_mb"] = c.minArchiveMb;
+    o["stats_min_ratio"] = c.minRatio;
     o["delete_mode"] = c.deleteMode;
     o["download_limit"] = c.downloadLimit;
     o["ui_scale"] = c.uiScale;

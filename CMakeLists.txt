@@ -46,6 +46,7 @@ add_executable(homegrid-backup-cpp-tests
     src/AppConfig.cpp
     src/Integrity.cpp
     src/Gfs.cpp
+    src/Recycle.cpp
 )
 target_include_directories(homegrid-backup-cpp-tests PRIVATE src)
 target_link_libraries(homegrid-backup-cpp-tests

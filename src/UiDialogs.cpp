@@ -18,6 +18,7 @@
 #include <QListWidget>
 #include <QStackedWidget>
 #include <QSpinBox>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -117,6 +118,15 @@ SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
     f0->addRow(T("GFS: тижневих", "GFS: weekly"), weekly);
     f0->addRow(T("GFS: місячних", "GFS: monthly"), monthly);
     f0->addRow(T("GFS: річних", "GFS: yearly"), yearly);
+    auto* minMb = new QDoubleSpinBox(p0);
+    minMb->setRange(0, 100000);
+    minMb->setValue(config.minArchiveMb);
+    auto* minRatio = new QDoubleSpinBox(p0);
+    minRatio->setRange(0, 0.95);
+    minRatio->setSingleStep(0.05);
+    minRatio->setValue(config.minRatio);
+    f0->addRow(T("Мін. розмір архіву, МБ", "Min archive size, MB"), minMb);
+    f0->addRow(T("Мін. співвідношення до медіани", "Min ratio to median"), minRatio);
     f0->addRow(T("Формат архіву:", "Archive format:"), archive);
     f0->addRow(T("Видалення:", "Deletion:"), deleteMode);
     pages->addWidget(p0);
@@ -242,6 +252,8 @@ SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
         config.weeklyCount = weekly->value();
         config.monthlyCount = monthly->value();
         config.yearlyCount = yearly->value();
+        config.minArchiveMb = minMb->value();
+        config.minRatio = minRatio->value();
         config.archiveFormat = archive->currentText();
         config.deleteMode = deleteMode->currentData().toString();
         config.scheduleTime = timeText();
@@ -304,6 +316,10 @@ public:
         : QWidget(parent), months_(months) {
         setMinimumHeight(180);
     }
+    void setData(const QVector<QPair<QString, int>>& months) {
+        months_ = months;
+        update();
+    }
 
 protected:
     void paintEvent(QPaintEvent*) override {
@@ -348,32 +364,26 @@ private:
 StatsDialog::StatsDialog(const AppConfig& config, QWidget* parent)
     : QDialog(parent) {
     setWindowTitle(tr2(config, "HomeGrid Backup - Статистика", "HomeGrid Backup - Statistics"));
-    resize(820, 560);
+    resize(820, 580);
     auto* layout = new QVBoxLayout(this);
 
     const QString dirPath = config.backupDir;
     const QStringList names = archiveNames(dirPath);
-    const QDateTime now = QDateTime::currentDateTime();
-    const QDate today = now.date();
-    int cToday = 0, cWeek = 0, cMonth = 0, cAll = names.size(), withSha = 0;
+    const QDate today = QDate::currentDate();
+    int cToday = 0, cWeek = 0, cMonth = 0, withSha = 0;
     qint64 bytesAll = 0;
-    QVector<QPair<QString, int>> months;
-    for (int i = 11; i >= 0; --i) {
-        QDate d = QDate(today.year(), today.month(), 1).addMonths(-i);
-        months.append({d.toString("MM.yy"), 0});
-    }
+    QList<QDate> dates;
     for (const QString& name : names) {
         QFileInfo fi(QDir(dirPath).filePath(name));
         const QDate d = fi.lastModified().date();
+        dates.append(d);
         bytesAll += fi.size();
         if (d == today) ++cToday;
         if (d.daysTo(today) < 7) ++cWeek;
         if (d.year() == today.year() && d.month() == today.month()) ++cMonth;
-        for (auto& m : months) {
-            if (m.first == d.toString("MM.yy")) ++m.second;
-        }
         if (QFile::exists(fi.filePath() + ".sha256")) ++withSha;
     }
+    const int cAll = names.size();
 
     auto* grid = new QGridLayout();
     grid->addWidget(metricCard(this, tr2(config, "Сьогодні", "Today"),
@@ -392,10 +402,50 @@ StatsDialog::StatsDialog(const AppConfig& config, QWidget* parent)
         tr2(config, "з .sha256 файлом: ", "with .sha256 file: ") +
             QString("%1 / %2").arg(withSha).arg(cAll)));
 
-    auto* chartTitle = new QLabel(tr2(config, "Архіви по місяцях (12 місяців)",
-                                      "Archives per month (12 months)"), this);
+    // Period selector: daily buckets for 7/30/90 days, monthly for all time.
+    auto* periodRow = new QHBoxLayout();
+    periodRow->addWidget(new QLabel(tr2(config, "Період:", "Period:"), this));
+    auto* chartTitle = new QLabel(this);
+    auto* chart = new MonthlyChart({}, this);
+    chart->setMinimumHeight(200);
+    auto build = [=](int days) {
+        QVector<QPair<QString, int>> out;
+        if (days > 0) {
+            for (int i = days - 1; i >= 0; --i) {
+                const QDate d = today.addDays(-i);
+                int n = 0;
+                for (const QDate& x : dates) if (x == d) ++n;
+                out.append({d.toString("dd.MM"), n});
+            }
+            chartTitle->setText(tr2(config, "Архіви по днях", "Archives per day"));
+        } else {
+            for (int i = 11; i >= 0; --i) {
+                const QDate m = QDate(today.year(), today.month(), 1).addMonths(-i);
+                int n = 0;
+                for (const QDate& x : dates)
+                    if (x.year() == m.year() && x.month() == m.month()) ++n;
+                out.append({m.toString("MM.yy"), n});
+            }
+            chartTitle->setText(tr2(config, "Архіви по місяцях (12 місяців)",
+                                    "Archives per month (12 months)"));
+        }
+        chart->setData(out);
+    };
+    const QList<QPair<int, QString>> periods = {
+        {7, tr2(config, "7 днів", "7 days")},
+        {30, tr2(config, "30 днів", "30 days")},
+        {90, tr2(config, "90 днів", "90 days")},
+        {0, tr2(config, "Усі", "All")}};
+    for (const auto& p : periods) {
+        auto* b = new QPushButton(p.second, this);
+        periodRow->addWidget(b);
+        connect(b, &QPushButton::clicked, this, [=]() { build(p.first); });
+    }
+    periodRow->addStretch(1);
+    layout->addLayout(periodRow);
     layout->addWidget(chartTitle);
-    layout->addWidget(new MonthlyChart(months, this), 1);
+    layout->addWidget(chart, 1);
+    build(0);
 
     auto* close = new QPushButton(tr2(config, "Закрити", "Close"), this);
     layout->addWidget(close, 0, Qt::AlignRight);
@@ -419,16 +469,31 @@ OperationsDialog::OperationsDialog(const AppConfig& config, QWidget* parent)
     table->horizontalHeader()->setStretchLastSection(true);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->verticalHeader()->setVisible(false);
+    QList<QJsonObject> rows;
     const int total = config.operationHistory.size();
-    const int shown = qMin(25, total);
-    table->setRowCount(shown);
-    for (int r = 0; r < shown; ++r) {
-        QJsonObject item = config.operationHistory.at(total - 1 - r).toObject();
+    for (int i = total - 1; i >= 0 && rows.size() < 25; --i)
+        rows.append(config.operationHistory.at(i).toObject());
+    if (rows.isEmpty()) {
+        // Same as core/engine.py: seed from the newest archives on disk.
+        QDir dir(config.backupDir);
+        for (const QString& name : archiveNames(config.backupDir)) {
+            if (rows.size() >= 25) break;
+            QFileInfo fi(dir.filePath(name));
+            QJsonObject o;
+            o["ts"] = fi.lastModified().toString("yyyy-MM-dd HH:mm:ss");
+            o["status"] = "ok";
+            o["archive"] = name;
+            o["size_mb"] = QString::number(fi.size() / 1048576.0, 'f', 1);
+            rows.append(o);
+        }
+    }
+    table->setRowCount(rows.size());
+    for (int r = 0; r < rows.size(); ++r) {
+        const QJsonObject& item = rows[r];
         table->setItem(r, 0, new QTableWidgetItem(item.value("ts").toString()));
         table->setItem(r, 1, new QTableWidgetItem(item.value("status").toString()));
         table->setItem(r, 2, new QTableWidgetItem(item.value("archive").toString()));
-        table->setItem(r, 3, new QTableWidgetItem(
-            item.value("size_mb").toVariant().toString()));
+        table->setItem(r, 3, new QTableWidgetItem(item.value("size_mb").toVariant().toString()));
     }
     layout->addWidget(table, 1);
     auto* close = new QPushButton(tr2(config, "Закрити", "Close"), this);
@@ -488,7 +553,12 @@ AnalyzerDialog::AnalyzerDialog(const AppConfig& config, QWidget* parent)
             QFile::exists(fi.filePath() + ".sha256") ? "✔" : "✘"));
         table_->setItem(r, 4, new QTableWidgetItem(tr2(config, "не перевірено", "not checked")));
     }
-    status_->setText(tr2(config, "Архівів: ", "Archives: ") + QString::number(names.size()));
+    int missingSha = 0;
+    for (const QString& n : names)
+        if (!QFile::exists(QDir(config.backupDir).filePath(n) + ".sha256")) ++missingSha;
+    status_->setText(tr2(config, "Архівів: ", "Archives: ") + QString::number(names.size()) +
+                     tr2(config, ", без .sha256: ", ", without .sha256: ") +
+                     QString::number(missingSha));
 }
 
 void AnalyzerDialog::runVerify() {
