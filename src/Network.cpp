@@ -85,8 +85,13 @@ HttpResult NetworkClient::request(const QUrl& url_in,
            r.status >= 200 && r.status < 400;
     r.error = reply->errorString();
 
-    QList<QNetworkCookie> cookies =
-        QNetworkCookie::parseCookies(reply->rawHeader("Set-Cookie"));
+    // The server sends several Set-Cookie headers (session and client
+    // token); rawHeader() returns only the first, so read them all.
+    QList<QNetworkCookie> cookies;
+    for (const auto& pair : reply->rawHeaderPairs()) {
+        if (QString::fromLatin1(pair.first).toLower() == "set-cookie")
+            cookies += QNetworkCookie::parseCookies(pair.second);
+    }
     for (const QNetworkCookie& cookie : cookies) {
         if (cookie.name() == "homegrid_dash_session")
             config_->sessionToken = QString::fromUtf8(cookie.value());
