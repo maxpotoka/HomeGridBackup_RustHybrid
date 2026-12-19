@@ -27,25 +27,37 @@ QString NetworkClient::normalizeServer(QString server) const {
     return QString::fromStdString(result.first);
 }
 
+// Same headers as core/network.py invoke_http: browser User-Agent,
+// Origin/Referer of the server, and the session/client cookies.
+static void applyBrowserHeaders(QNetworkRequest& req, const QUrl& url,
+                                const AppConfig& config) {
+    const QString origin = url.scheme() + "://" + url.authority();
+    req.setHeader(QNetworkRequest::UserAgentHeader,
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36");
+    req.setRawHeader("Accept", "application/json, text/html, */*");
+    req.setRawHeader("Accept-Language", "uk-UA,uk;q=0.9,en;q=0.8");
+    req.setRawHeader("Origin", origin.toUtf8());
+    req.setRawHeader("Referer", (origin + "/").toUtf8());
+    QStringList cookies;
+    if (!config.sessionToken.isEmpty())
+        cookies << "homegrid_dash_session=" + config.sessionToken;
+    if (!config.clientToken.isEmpty())
+        cookies << "hg_client=" + config.clientToken;
+    if (!cookies.isEmpty())
+        req.setRawHeader("Cookie", cookies.join("; ").toUtf8());
+}
+
 HttpResult NetworkClient::request(const QUrl& url_in,
                                   const QByteArray& method,
                                   const QByteArray& body, bool json,
                                   int timeoutMs) {
     const QUrl url(QString::fromStdString(hgb::with_tunnel_skip(url_in.toString().toStdString())));
     QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  "HomeGridBackupCpp/5.0.1");
-    req.setRawHeader("Accept", "application/json, text/html, */*");
+    applyBrowserHeaders(req, url, *config_);
     if (json)
         req.setHeader(QNetworkRequest::ContentTypeHeader,
                       "application/json");
-    if (!config_->clientToken.isEmpty())
-        req.setRawHeader("X-Client-Token",
-                         config_->clientToken.toUtf8());
-    if (!config_->sessionToken.isEmpty())
-        req.setRawHeader("Cookie",
-                         "homegrid_dash_session=" +
-                         config_->sessionToken.toUtf8());
 
     QNetworkReply* reply = method == "POST"
         ? manager_.post(req, body)
@@ -78,6 +90,8 @@ HttpResult NetworkClient::request(const QUrl& url_in,
     for (const QNetworkCookie& cookie : cookies) {
         if (cookie.name() == "homegrid_dash_session")
             config_->sessionToken = QString::fromUtf8(cookie.value());
+        if (cookie.name() == "hg_client" && !cookie.value().isEmpty())
+            config_->clientToken = QString::fromUtf8(cookie.value());
     }
     reply->deleteLater();
     return r;
@@ -89,12 +103,7 @@ bool NetworkClient::download(
     int timeoutMs) {
     const QUrl url(QString::fromStdString(hgb::with_tunnel_skip(url_in.toString().toStdString())));
     QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  "HomeGridBackupCpp/5.0.1");
-    if (!config_->sessionToken.isEmpty())
-        req.setRawHeader("Cookie",
-                         "homegrid_dash_session=" +
-                         config_->sessionToken.toUtf8());
+    applyBrowserHeaders(req, url, *config_);
 
     QNetworkReply* reply = manager_.get(req);
     QFile file(destination);
