@@ -19,6 +19,10 @@ std::string classify_adapter(const std::string& name, const std::string& desc = 
 // Returns {normalized_url, force_skip}. Mirrors normalize_server_url().
 std::pair<std::string, bool> normalize_server_url(const std::string& raw);
 
+// Adds serveo-skip-browser-warning=true to URLs on Serveo tunnel hosts
+// (serveo.net, *.serveousercontent.com). Other URLs are returned unchanged.
+std::string with_tunnel_skip(const std::string& url);
+
 // True when the host is a public address or a dotted public name.
 bool is_internet_server(const std::string& url);
 

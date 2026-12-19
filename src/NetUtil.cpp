@@ -260,3 +260,22 @@ bool is_internet_server(const std::string& url) {
 }
 
 }  // namespace hgb
+
+namespace hgb {
+
+std::string with_tunnel_skip(const std::string& url) {
+    const std::string param = "serveo-skip-browser-warning=true";
+    Parts p = split_url(url);
+    const bool tunnel = p.hostname == "serveo.net" ||
+                        (p.hostname.size() > 22 &&
+                         p.hostname.compare(p.hostname.size() - 22, 22, ".serveousercontent.com") == 0);
+    if (!tunnel) return url;
+    if (url.find(param) != std::string::npos) return url;
+    const std::string sep = url.find('?') == std::string::npos ? "?" : "&";
+    // Keep any #fragment at the end.
+    const auto hash = url.find('#');
+    if (hash == std::string::npos) return url + sep + param;
+    return url.substr(0, hash) + sep + param + url.substr(hash);
+}
+
+}  // namespace hgb

@@ -27,10 +27,11 @@ QString NetworkClient::normalizeServer(QString server) const {
     return QString::fromStdString(result.first);
 }
 
-HttpResult NetworkClient::request(const QUrl& url,
+HttpResult NetworkClient::request(const QUrl& url_in,
                                   const QByteArray& method,
                                   const QByteArray& body, bool json,
                                   int timeoutMs) {
+    const QUrl url(QString::fromStdString(hgb::with_tunnel_skip(url_in.toString().toStdString())));
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader,
                   "HomeGridBackupCpp/5.0");
@@ -83,9 +84,10 @@ HttpResult NetworkClient::request(const QUrl& url,
 }
 
 bool NetworkClient::download(
-    const QUrl& url, const QString& destination,
+    const QUrl& url_in, const QString& destination,
     std::function<void(int, quint64, quint64)> progress,
     int timeoutMs) {
+    const QUrl url(QString::fromStdString(hgb::with_tunnel_skip(url_in.toString().toStdString())));
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader,
                   "HomeGridBackupCpp/5.0");
