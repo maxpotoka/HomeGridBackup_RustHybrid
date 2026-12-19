@@ -1,4 +1,5 @@
 #pragma once
+#include <QStringList>
 
 #include "AppConfig.h"
 
@@ -23,11 +24,28 @@ public:
                               QWidget* parent = nullptr);
 };
 
+class QPushButton;
+class QProgressBar;
+class QLabel;
+class QTableWidget;
+
 class AnalyzerDialog : public QDialog {
     Q_OBJECT
 public:
     explicit AnalyzerDialog(const AppConfig& config,
                             QWidget* parent = nullptr);
+
+private:
+    void runVerify();
+    void deleteDamaged();
+
+    AppConfig config_;
+    QPushButton* verifyBtn_ = nullptr;
+    QPushButton* delBtn_ = nullptr;
+    QProgressBar* progress_ = nullptr;
+    QLabel* status_ = nullptr;
+    QTableWidget* table_ = nullptr;
+    QStringList damaged_;
 };
 
 class ReportDialog : public QDialog {

@@ -28,6 +28,12 @@
 #include <QVBoxLayout>
 #include <QJsonObject>
 #include <QAbstractItemView>
+#include <QPainter>
+#include <QProgressBar>
+#include <QGridLayout>
+#include <QDateTime>
+#include <QFrame>
+#include <thread>
 
 SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
     : QDialog(parent) {
@@ -256,165 +262,367 @@ SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
     QObject::connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 }
 
+namespace {
+
+QString tr2(const AppConfig& c, const char* ua, const char* en) {
+    return QString::fromUtf8(c.language == "uk" ? ua : en);
+}
+
+QFrame* metricCard(QWidget* parent, const QString& caption,
+                   const QString& value, const QString& sub) {
+    auto* f = new QFrame(parent);
+    f->setProperty("card", true);
+    auto* l = new QVBoxLayout(f);
+    auto* cap = new QLabel(caption, f);
+    cap->setStyleSheet("font-size: 11px; opacity: 0.8;");
+    auto* val = new QLabel(value, f);
+    QFont vf = val->font();
+    vf.setBold(true);
+    vf.setPointSize(vf.pointSize() + 4);
+    val->setFont(vf);
+    auto* s = new QLabel(sub, f);
+    s->setStyleSheet("font-size: 11px; opacity: 0.7;");
+    l->addWidget(cap);
+    l->addWidget(val);
+    l->addWidget(s);
+    return f;
+}
+
+QStringList archiveNames(const QString& dirPath) {
+    QDir dir(dirPath);
+    return dir.entryList({"*.zip", "*.tar.zst"}, QDir::Files, QDir::Time);
+}
+
+QString mb(qint64 bytes) {
+    return QString::number(bytes / 1048576.0, 'f', 1);
+}
+
+// Monthly bar chart: archive counts for the last 12 months.
+class MonthlyChart : public QWidget {
+public:
+    MonthlyChart(const QVector<QPair<QString, int>>& months, QWidget* parent)
+        : QWidget(parent), months_(months) {
+        setMinimumHeight(180);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const int padX = 40, top = 20, bottom = height() - 30;
+        int maxV = 1;
+        for (auto& m : months_) maxV = qMax(maxV, m.second);
+        const double slot = double(width() - padX * 2) / qMax<int>(1, months_.size());
+        p.setPen(QPen(palette().color(QPalette::Mid), 1, Qt::DashLine));
+        for (int i = 1; i <= 4; ++i) {
+            int gy = bottom - (bottom - top) * i / 4;
+            p.drawLine(padX - 6, gy, width() - padX + 6, gy);
+        }
+        for (int i = 0; i < months_.size(); ++i) {
+            const double cx = padX + slot * (i + 0.5);
+            const double barW = qMin(40.0, qMax(16.0, slot * 0.5));
+            const int v = months_[i].second;
+            if (v > 0) {
+                int h = qMax(6, int((bottom - top) * v / maxV));
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor("#10b981"));
+                p.drawRoundedRect(QRectF(cx - barW / 2, bottom - h, barW, h), 4, 4);
+            }
+            p.setPen(palette().color(QPalette::WindowText));
+            p.drawText(QRectF(cx - slot / 2, bottom + 2, slot, 20), Qt::AlignCenter,
+                       months_[i].first);
+            if (v > 0) {
+                int h = qMax(6, int((bottom - top) * v / maxV));
+                p.drawText(QRectF(cx - slot / 2, bottom - h - 18, slot, 16),
+                           Qt::AlignCenter, QString::number(v));
+            }
+        }
+    }
+
+private:
+    QVector<QPair<QString, int>> months_;
+};
+
+} // namespace
+
 StatsDialog::StatsDialog(const AppConfig& config, QWidget* parent)
     : QDialog(parent) {
-    setWindowTitle("HomeGrid Backup - Statistics");
-    resize(560, 360);
+    setWindowTitle(tr2(config, "HomeGrid Backup - Статистика", "HomeGrid Backup - Statistics"));
+    resize(820, 560);
     auto* layout = new QVBoxLayout(this);
-    QDir dir(config.backupDir);
-    QStringList names =
-        dir.entryList({"*.zip", "*.tar.zst"}, QDir::Files, QDir::Time);
-    quint64 total = 0;
-    for (const QString& name : names)
-        total += QFileInfo(dir.filePath(name)).size();
-    QStorageInfo storage(config.backupDir);
-    storage.refresh();
-    auto* text = new QTextEdit();
-    text->setReadOnly(true);
-    text->setPlainText(
-        QString("Archives: %1\nSize: %2 MB\nFree disk: %3 GB")
-            .arg(names.size())
-            .arg(total / 1048576.0, 0, 'f', 1)
-            .arg(storage.bytesFree() / 1073741824.0, 0, 'f', 1));
-    layout->addWidget(text);
-    auto* close =
-        new QPushButton("Close");
-    layout->addWidget(close);
+
+    const QString dirPath = config.backupDir;
+    const QStringList names = archiveNames(dirPath);
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDate today = now.date();
+    int cToday = 0, cWeek = 0, cMonth = 0, cAll = names.size(), withSha = 0;
+    qint64 bytesAll = 0;
+    QVector<QPair<QString, int>> months;
+    for (int i = 11; i >= 0; --i) {
+        QDate d = QDate(today.year(), today.month(), 1).addMonths(-i);
+        months.append({d.toString("MM.yy"), 0});
+    }
+    for (const QString& name : names) {
+        QFileInfo fi(QDir(dirPath).filePath(name));
+        const QDate d = fi.lastModified().date();
+        bytesAll += fi.size();
+        if (d == today) ++cToday;
+        if (d.daysTo(today) < 7) ++cWeek;
+        if (d.year() == today.year() && d.month() == today.month()) ++cMonth;
+        for (auto& m : months) {
+            if (m.first == d.toString("MM.yy")) ++m.second;
+        }
+        if (QFile::exists(fi.filePath() + ".sha256")) ++withSha;
+    }
+
+    auto* grid = new QGridLayout();
+    grid->addWidget(metricCard(this, tr2(config, "Сьогодні", "Today"),
+        QString::number(cToday), tr2(config, "архівів", "archives")), 0, 0);
+    grid->addWidget(metricCard(this, tr2(config, "Тиждень", "This week"),
+        QString::number(cWeek), tr2(config, "архівів", "archives")), 0, 1);
+    grid->addWidget(metricCard(this, tr2(config, "Місяць", "This month"),
+        QString::number(cMonth), tr2(config, "архівів", "archives")), 0, 2);
+    grid->addWidget(metricCard(this, tr2(config, "Усього", "All time"),
+        QString::number(cAll), QString("%1 MB").arg(mb(bytesAll))), 0, 3);
+    layout->addLayout(grid);
+
+    const int pct = cAll > 0 ? int(100.0 * withSha / cAll) : 100;
+    layout->addWidget(metricCard(this, tr2(config, "Захист SHA-256", "SHA-256 coverage"),
+        QString("%1%").arg(pct),
+        tr2(config, "з .sha256 файлом: ", "with .sha256 file: ") +
+            QString("%1 / %2").arg(withSha).arg(cAll)));
+
+    auto* chartTitle = new QLabel(tr2(config, "Архіви по місяцях (12 місяців)",
+                                      "Archives per month (12 months)"), this);
+    layout->addWidget(chartTitle);
+    layout->addWidget(new MonthlyChart(months, this), 1);
+
+    auto* close = new QPushButton(tr2(config, "Закрити", "Close"), this);
+    layout->addWidget(close, 0, Qt::AlignRight);
     connect(close, &QPushButton::clicked, this, &QDialog::accept);
 }
 
-OperationsDialog::OperationsDialog(const AppConfig& config,
-                                   QWidget* parent)
+OperationsDialog::OperationsDialog(const AppConfig& config, QWidget* parent)
     : QDialog(parent) {
-    setWindowTitle("HomeGrid Backup - Operations");
-    resize(760, 430);
+    setWindowTitle(tr2(config, "HomeGrid Backup - Журнал операцій",
+                       "HomeGrid Backup - Operations"));
+    resize(820, 480);
     auto* layout = new QVBoxLayout(this);
-    auto* table = new QTableWidget();
+    layout->addWidget(new QLabel(tr2(config,
+        "Останні 25 операцій (найновіші зверху):",
+        "Last 25 operations (newest first):"), this));
+    auto* table = new QTableWidget(this);
     table->setColumnCount(4);
-    table->setHorizontalHeaderLabels(
-        {"Time", "Status", "Archive", "Size MB"});
+    table->setHorizontalHeaderLabels({
+        tr2(config, "Час", "Time"), tr2(config, "Статус", "Status"),
+        tr2(config, "Архів", "Archive"), tr2(config, "Розмір, МБ", "Size, MB")});
     table->horizontalHeader()->setStretchLastSection(true);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table->setRowCount(config.operationHistory.size());
-    for (int i = 0; i < config.operationHistory.size(); ++i) {
-        QJsonObject item =
-            config.operationHistory.at(i).toObject();
-        table->setItem(i, 0, new QTableWidgetItem(
-            item.value("ts").toString()));
-        table->setItem(i, 1, new QTableWidgetItem(
-            item.value("status").toString()));
-        table->setItem(i, 2, new QTableWidgetItem(
-            item.value("archive").toString()));
-        table->setItem(i, 3, new QTableWidgetItem(
+    table->verticalHeader()->setVisible(false);
+    const int total = config.operationHistory.size();
+    const int shown = qMin(25, total);
+    table->setRowCount(shown);
+    for (int r = 0; r < shown; ++r) {
+        QJsonObject item = config.operationHistory.at(total - 1 - r).toObject();
+        table->setItem(r, 0, new QTableWidgetItem(item.value("ts").toString()));
+        table->setItem(r, 1, new QTableWidgetItem(item.value("status").toString()));
+        table->setItem(r, 2, new QTableWidgetItem(item.value("archive").toString()));
+        table->setItem(r, 3, new QTableWidgetItem(
             item.value("size_mb").toVariant().toString()));
     }
-    layout->addWidget(table);
+    layout->addWidget(table, 1);
+    auto* close = new QPushButton(tr2(config, "Закрити", "Close"), this);
+    layout->addWidget(close, 0, Qt::AlignRight);
+    connect(close, &QPushButton::clicked, this, &QDialog::accept);
 }
 
-AnalyzerDialog::AnalyzerDialog(const AppConfig& config,
-                               QWidget* parent)
-    : QDialog(parent) {
-    setWindowTitle("HomeGrid Backup - GFS / SHA-256 Analyzer");
-    resize(760, 430);
+AnalyzerDialog::AnalyzerDialog(const AppConfig& config, QWidget* parent)
+    : QDialog(parent), config_(config) {
+    setWindowTitle(tr2(config, "HomeGrid Backup - Перевірка GFS / SHA-256",
+                       "HomeGrid Backup - GFS / SHA-256 analyzer"));
+    resize(860, 520);
     auto* layout = new QVBoxLayout(this);
-    auto* table = new QTableWidget();
-    table->setColumnCount(5);
-    table->setHorizontalHeaderLabels(
-        {"Archive", "CRC32", "SHA-256", "Size", "Status"});
-    table->horizontalHeader()->setStretchLastSection(true);
-    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
-    QDir dir(config.backupDir);
-    QStringList names =
-        dir.entryList({"*.zip", "*.tar.zst"}, QDir::Files, QDir::Time);
-    table->setRowCount(names.size());
-    int row = 0;
-    for (const QString& name : names) {
-        QString path = dir.filePath(name);
-        IntegrityResult result = verifyIntegrity(path);
-        table->setItem(row, 0, new QTableWidgetItem(name));
-        table->setItem(row, 1,
-                       new QTableWidgetItem(result.crc32));
-        table->setItem(row, 2,
-                       new QTableWidgetItem(result.sha256));
-        table->setItem(row, 3,
-                       new QTableWidgetItem(
-                           QString::number(
-                               QFileInfo(path).size() / 1048576.0, 'f', 1)));
-        table->setItem(row, 4,
-                       new QTableWidgetItem(
-                           result.ok ? "OK" : result.error));
-        ++row;
+    auto* top = new QHBoxLayout();
+    verifyBtn_ = new QPushButton(tr2(config, "Перевірити SHA-256 + CRC32",
+                                     "Verify SHA-256 + CRC32"), this);
+    delBtn_ = new QPushButton(tr2(config, "Видалити пошкоджені", "Delete damaged"), this);
+    delBtn_->setEnabled(false);
+    top->addWidget(verifyBtn_);
+    top->addWidget(delBtn_);
+    top->addStretch(1);
+    layout->addLayout(top);
+
+    progress_ = new QProgressBar(this);
+    progress_->setRange(0, 100);
+    layout->addWidget(progress_);
+    status_ = new QLabel(this);
+    layout->addWidget(status_);
+
+    table_ = new QTableWidget(this);
+    table_->setColumnCount(5);
+    table_->setHorizontalHeaderLabels({
+        tr2(config, "Архів", "Archive"), tr2(config, "Розмір, МБ", "Size, MB"),
+        "CRC32", tr2(config, "SHA-256 файл", "SHA-256 file"),
+        tr2(config, "Статус", "Status")});
+    table_->horizontalHeader()->setStretchLastSection(true);
+    table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table_->verticalHeader()->setVisible(false);
+    layout->addWidget(table_, 1);
+
+    auto* close = new QPushButton(tr2(config, "Закрити", "Close"), this);
+    layout->addWidget(close, 0, Qt::AlignRight);
+    connect(close, &QPushButton::clicked, this, &QDialog::accept);
+    connect(verifyBtn_, &QPushButton::clicked, this, &AnalyzerDialog::runVerify);
+    connect(delBtn_, &QPushButton::clicked, this, &AnalyzerDialog::deleteDamaged);
+
+    // Show the list immediately, without checksums.
+    const QStringList names = archiveNames(config.backupDir);
+    table_->setRowCount(names.size());
+    for (int r = 0; r < names.size(); ++r) {
+        QFileInfo fi(QDir(config.backupDir).filePath(names[r]));
+        table_->setItem(r, 0, new QTableWidgetItem(names[r]));
+        table_->setItem(r, 1, new QTableWidgetItem(mb(fi.size())));
+        table_->setItem(r, 2, new QTableWidgetItem("—"));
+        table_->setItem(r, 3, new QTableWidgetItem(
+            QFile::exists(fi.filePath() + ".sha256") ? "✔" : "✘"));
+        table_->setItem(r, 4, new QTableWidgetItem(tr2(config, "не перевірено", "not checked")));
     }
-    layout->addWidget(table);
+    status_->setText(tr2(config, "Архівів: ", "Archives: ") + QString::number(names.size()));
 }
 
-ReportDialog::ReportDialog(const AppConfig& config,
-                           QWidget* parent)
+void AnalyzerDialog::runVerify() {
+    const QStringList names = archiveNames(config_.backupDir);
+    verifyBtn_->setEnabled(false);
+    delBtn_->setEnabled(false);
+    progress_->setValue(0);
+    damaged_.clear();
+    std::thread([this, names]() {
+        QDir dir(config_.backupDir);
+        for (int i = 0; i < names.size(); ++i) {
+            IntegrityResult r = verifyIntegrity(dir.filePath(names[i]));
+            const int pct = int(100.0 * (i + 1) / qMax(1, names.size()));
+            QMetaObject::invokeMethod(this, [this, i, r, pct, name = names[i]]() {
+                progress_->setValue(pct);
+                table_->setItem(i, 2, new QTableWidgetItem(r.crc32));
+                table_->setItem(i, 4, new QTableWidgetItem(r.ok ? "OK" : r.error));
+                if (!r.ok) damaged_ << name;
+            }, Qt::QueuedConnection);
+        }
+        QMetaObject::invokeMethod(this, [this, names]() {
+            verifyBtn_->setEnabled(true);
+            status_->setText(tr2(config_, "Перевірка завершена. Пошкоджених: ",
+                                 "Verification done. Damaged: ") +
+                             QString::number(damaged_.size()) + " / " +
+                             QString::number(names.size()));
+            delBtn_->setEnabled(!damaged_.isEmpty());
+            delBtn_->setText(tr2(config_, "Видалити пошкоджені (", "Delete damaged (") +
+                             QString::number(damaged_.size()) + ")");
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void AnalyzerDialog::deleteDamaged() {
+    if (damaged_.isEmpty()) return;
+    QDir dir(config_.backupDir);
+    for (const QString& name : damaged_) {
+        const QString path = dir.filePath(name);
+        QFile::moveToTrash(path);
+        QFile::moveToTrash(path + ".sha256");
+    }
+    status_->setText(tr2(config_, "Видалено пошкоджених архівів: ",
+                         "Deleted damaged archives: ") + QString::number(damaged_.size()));
+    damaged_.clear();
+    delBtn_->setEnabled(false);
+    delBtn_->setText(tr2(config_, "Видалити пошкоджені", "Delete damaged"));
+}
+
+ReportDialog::ReportDialog(const AppConfig& config, QWidget* parent)
     : QDialog(parent) {
-    setWindowTitle("HomeGrid Backup - Report");
-    resize(620, 390);
+    setWindowTitle(tr2(config, "HomeGrid Backup - Звіт", "HomeGrid Backup - Report"));
+    resize(640, 420);
     auto* layout = new QVBoxLayout(this);
-    auto* text = new QTextEdit();
-    text->setReadOnly(true);
-    QDir dir(config.backupDir);
-    QStringList names =
-        dir.entryList({"*.zip", "*.tar.zst"}, QDir::Files, QDir::Time);
+    const QStringList names = archiveNames(config.backupDir);
     if (names.isEmpty()) {
-        text->setPlainText("No backup archives found.");
+        layout->addWidget(new QLabel(tr2(config, "Архівів не знайдено.",
+                                         "No backup archives found."), this));
     } else {
-        QString latest = dir.filePath(names.first());
-        IntegrityResult result = verifyIntegrity(latest);
-        text->setPlainText(
-            QString("Latest archive: %1\nSize: %2 MB\n"
-                    "CRC32: %3\nSHA-256: %4\nStatus: %5")
-                .arg(names.first())
-                .arg(QFileInfo(latest).size() / 1048576.0, 0, 'f', 1)
-                .arg(result.crc32)
-                .arg(result.sha256)
-                .arg(result.ok ? "OK" : result.error));
+        const QString latest = QDir(config.backupDir).filePath(names.first());
+        IntegrityResult r = verifyIntegrity(latest);
+        layout->addWidget(metricCard(this, tr2(config, "Останній архів", "Latest archive"),
+            names.first(),
+            QString("%1 MB · %2").arg(mb(QFileInfo(latest).size()),
+                r.ok ? tr2(config, "OK", "OK") : r.error)));
+        auto* hashes = new QLabel(
+            QString("CRC32: %1\nSHA-256: %2").arg(r.crc32, r.sha256), this);
+        hashes->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        layout->addWidget(hashes);
     }
-    layout->addWidget(text);
+    layout->addStretch(1);
+    auto* close = new QPushButton(tr2(config, "Закрити", "Close"), this);
+    layout->addWidget(close, 0, Qt::AlignRight);
+    connect(close, &QPushButton::clicked, this, &QDialog::accept);
 }
 
-BenchmarkDialog::BenchmarkDialog(const AppConfig& config,
-                                 QWidget* parent)
+BenchmarkDialog::BenchmarkDialog(const AppConfig& config, QWidget* parent)
     : QDialog(parent) {
-    setWindowTitle("HomeGrid Backup - Local Benchmark");
-    resize(520, 300);
+    setWindowTitle(tr2(config, "HomeGrid Backup - Локальний тест швидкості",
+                       "HomeGrid Backup - Local benchmark"));
+    resize(560, 320);
     auto* layout = new QVBoxLayout(this);
     QJsonObject result = runLocalBenchmark(config.backupDir);
-    auto* text = new QTextEdit();
-    text->setReadOnly(true);
-    text->setPlainText(
-        QString("CPU/SHA: %1 MB/s\n"
-                "Disk write: %2 MB/s\n"
-                "Disk read: %3 MB/s")
-            .arg(result.value("sha_mbs").toDouble(), 0, 'f', 1)
-            .arg(result.value("disk_w_mbs").toDouble(), 0, 'f', 1)
-            .arg(result.value("disk_r_mbs").toDouble(), 0, 'f', 1));
-    layout->addWidget(text);
+    auto* grid = new QGridLayout();
+    grid->addWidget(metricCard(this, "SHA-256", QString("%1 MB/s")
+        .arg(result.value("sha_mbs").toDouble(), 0, 'f', 1), ""), 0, 0);
+    grid->addWidget(metricCard(this, tr2(config, "Запис на диск", "Disk write"),
+        QString("%1 MB/s").arg(result.value("disk_w_mbs").toDouble(), 0, 'f', 1), ""), 0, 1);
+    grid->addWidget(metricCard(this, tr2(config, "Читання з диска", "Disk read"),
+        QString("%1 MB/s").arg(result.value("disk_r_mbs").toDouble(), 0, 'f', 1), ""), 0, 2);
+    layout->addLayout(grid);
+    layout->addStretch(1);
+    auto* close = new QPushButton(tr2(config, "Закрити", "Close"), this);
+    layout->addWidget(close, 0, Qt::AlignRight);
+    connect(close, &QPushButton::clicked, this, &QDialog::accept);
 }
 
-GlobalStatsDialog::GlobalStatsDialog(AppConfig& config,
-                                     QWidget* parent)
+GlobalStatsDialog::GlobalStatsDialog(AppConfig& config, QWidget* parent)
     : QDialog(parent) {
-    setWindowTitle("HomeGrid Backup - Global Speed Statistics");
-    resize(700, 420);
+    setWindowTitle(tr2(config, "HomeGrid Backup - Статистика швидкості",
+                       "HomeGrid Backup - Work speed statistics"));
+    resize(760, 460);
     auto* layout = new QVBoxLayout(this);
-    auto* text = new QTextEdit();
-    text->setReadOnly(true);
     SpeedStats stats = submitAndFetchGlobalStats(config);
+    auto* head = new QLabel(this);
     if (stats.rows.isEmpty()) {
-        text->setPlainText(
-            stats.cacheUsed
-                ? "No cached global samples."
-                : "Global statistics unavailable: " + stats.error);
+        head->setText(stats.cacheUsed
+            ? tr2(config, "Немає кешованих даних.", "No cached global samples.")
+            : tr2(config, "Глобальна статистика недоступна: ", "Global statistics unavailable: ") +
+                  stats.error);
+        layout->addWidget(head);
     } else {
-        text->setPlainText(
-            QString("%1 global samples%2")
-                .arg(stats.samples)
-                .arg(stats.cacheUsed ? " (cache)" : ""));
+        head->setText(tr2(config, "Вибірок: ", "Samples: ") +
+                      QString::number(stats.samples) +
+                      (stats.cacheUsed ? tr2(config, " (кеш)", " (cache)") : QString()));
+        layout->addWidget(head);
+        auto* table = new QTableWidget(this);
+        const QJsonObject first = stats.rows.at(0).toObject();
+        const QStringList keys = first.keys();
+        table->setColumnCount(keys.size());
+        table->setHorizontalHeaderLabels(keys);
+        table->setRowCount(stats.rows.size());
+        table->horizontalHeader()->setStretchLastSection(true);
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->verticalHeader()->setVisible(false);
+        for (int r = 0; r < stats.rows.size(); ++r) {
+            const QJsonObject o = stats.rows.at(r).toObject();
+            for (int c = 0; c < keys.size(); ++c) {
+                table->setItem(r, c, new QTableWidgetItem(
+                    o.value(keys[c]).toVariant().toString()));
+            }
+        }
+        layout->addWidget(table, 1);
     }
-    layout->addWidget(text);
+    auto* close = new QPushButton(tr2(config, "Закрити", "Close"), this);
+    layout->addWidget(close, 0, Qt::AlignRight);
+    connect(close, &QPushButton::clicked, this, &QDialog::accept);
 }
