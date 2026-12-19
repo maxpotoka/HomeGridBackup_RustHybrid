@@ -512,6 +512,10 @@ public:
         : QWidget(parent), title_(title) {
         setMinimumSize(120, 128);
     }
+    void setTextColor(const QColor& c) {
+        textColor_ = c;
+        update();
+    }
     void setValue(int pct, const QString& sub) {
         pct_ = qBound(0, pct, 100);
         sub_ = sub;
@@ -527,7 +531,7 @@ protected:
         p.drawArc(r, 225 * 16, -270 * 16);
         p.setPen(QPen(QColor("#10b981"), 10, Qt::SolidLine, Qt::RoundCap));
         p.drawArc(r, 225 * 16, -int(270 * 16 * pct_ / 100.0));
-        p.setPen(palette().color(QPalette::WindowText));
+        p.setPen(textColor_);
         QFont big = font();
         big.setBold(true);
         big.setPointSizeF(font().pointSizeF() * 1.2);
@@ -544,6 +548,7 @@ private:
     QString title_;
     QString sub_;
     int pct_ = 0;
+    QColor textColor_ = QColor("#e2e8f0");
 };
 
 class MainWindow : public QMainWindow {
@@ -815,18 +820,32 @@ private:
     void applyTheme(const QString& theme) {
         cppConfig_.theme = theme;
         const bool dark = theme != "light";
+        const QColor gaugeText = dark ? QColor("#e2e8f0") : QColor("#0f172a");
+        for (ArcGauge* g : {gaugeMain_, gaugePack_, gaugeCopy_})
+            if (g) g->setTextColor(gaugeText);
         themeBtn_->setText(dark ? T("🌙 Темна", "🌙 Dark") : T("☀ Світла", "☀ Light"));
         const QString bg = dark ? "#090e1a" : "#eef2f8";
         const QString card = dark ? "#1e2b45" : "#e6ecf5";
         const QString text = dark ? "#e2e8f0" : "#0f172a";
         const QString field = dark ? "#0d1526" : "#f8fafc";
         const QString border = dark ? "#334463" : "#cbd5e1";
+        const QString muted = dark ? "#94a3b8" : "#64748b";
         setStyleSheet(QString(
             "QWidget#root { background: %1; color: %3; }"
             "QFrame[card=\"true\"] { background: %2; border-radius: 12px; }"
             "QFrame#header { background: %2; border-radius: 11px; }"
             "QFrame#footer { background: %2; border-radius: 11px; }"
-            "QLabel, QCheckBox { color: %3; background: transparent; }"
+            "QDialog, QMessageBox { background: %1; color: %3; }"
+            "QLabel, QCheckBox, QRadioButton { color: %3; background: transparent; }"
+            "QCheckBox:disabled, QLabel:disabled { color: %6; }"
+            "QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QTableWidget,"
+            "QTextEdit, QPlainTextEdit, QLineEdit { background: %4; color: %3;"
+            "  border: 1px solid %5; border-radius: 6px; padding: 3px; }"
+            "QComboBox QAbstractItemView, QListView { background: %4; color: %3;"
+            "  selection-background-color: #2563eb; selection-color: white; }"
+            "QHeaderView::section { background: %2; color: %3; border: 0;"
+            "  padding: 4px; }"
+            "QTableWidget { gridline-color: %5; }"
             "QLineEdit, QPlainTextEdit { background: %4; color: %3;"
             "  border: 1px solid %5; border-radius: 6px; padding: 4px; }"
             "QPushButton, QToolButton { background: %4; color: %3;"
@@ -837,7 +856,7 @@ private:
             "  text-align: center; color: %3; }"
             "QProgressBar::chunk { background: #10b981; border-radius: 5px; }"
             "QMenu { background: %4; color: %3; }"
-        ).arg(bg, card, text, field, border));
+        ).arg(bg, card, text, field, border, muted));
         saveSetting("theme", theme);
     }
 
@@ -991,8 +1010,9 @@ private:
         if (!lastError_.isEmpty()) QApplication::clipboard()->setText(lastError_);
     }
     void openLogFile() {
-        openPathNative(cppConfig_.logsDir.isEmpty() ? cppConfig_.backupDir
-                                                     : cppConfig_.logsDir);
+        const QString path = backupLogPath(cppConfig_);
+        if (!QFileInfo::exists(path)) appendFileLog(cppConfig_, "Log file created.");
+        openPathNative(path);
     }
     void toggleFilter() {
         const bool on = filterBtn_->isChecked();
@@ -1004,6 +1024,7 @@ private:
         }
     }
     void appendLog(const QString& text) {
+        appendFileLog(cppConfig_, text);
         allLog_ << text;
         if (!filterOn_ || text.contains("WARN") || text.contains("ERR"))
             log_->appendPlainText(text);

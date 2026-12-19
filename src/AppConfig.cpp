@@ -1,5 +1,9 @@
 #include "AppConfig.h"
 
+#include <QDateTime>
+#include <QtGlobal>
+#include <QProcessEnvironment>
+
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -111,4 +115,34 @@ bool saveAppConfig(const AppConfig& c) {
                           QFileDevice::WriteOwner);
 #endif
     return true;
+}
+
+QString effectiveLogsDir(const AppConfig& config) {
+    if (!config.logsDir.trimmed().isEmpty()) return config.logsDir.trimmed();
+#if defined(Q_OS_WIN)
+    QString base = qEnvironmentVariable("LOCALAPPDATA");
+    if (base.isEmpty()) base = QDir::home().filePath("AppData/Local");
+    return QDir(base).filePath("HomeGridBackup/logs");
+#elif defined(Q_OS_MAC)
+    return QDir::home().filePath("Library/Logs/HomeGridBackup");
+#else
+    QString base = qEnvironmentVariable("XDG_STATE_HOME");
+    if (base.isEmpty()) base = QDir::home().filePath(".local/state");
+    return QDir(base).filePath("HomeGridBackup/logs");
+#endif
+}
+
+QString backupLogPath(const AppConfig& config) {
+    return QDir(effectiveLogsDir(config)).filePath("backup.log");
+}
+
+void appendFileLog(const AppConfig& config, const QString& text) {
+    const QString dir = effectiveLogsDir(config);
+    QDir().mkpath(dir);
+    QFile file(QDir(dir).filePath("backup.log"));
+    if (!file.open(QIODevice::Append | QIODevice::Text)) return;
+    const QString line = "[" +
+        QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss") + "] " +
+        text + "\n";
+    file.write(line.toUtf8());
 }

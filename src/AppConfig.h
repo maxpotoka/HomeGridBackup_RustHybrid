@@ -39,3 +39,9 @@ struct AppConfig {
 
 AppConfig loadAppConfig();
 bool saveAppConfig(const AppConfig& config);
+
+// Log folder: custom logsDir, or the per-user default used by core/config.py.
+QString effectiveLogsDir(const AppConfig& config);
+QString backupLogPath(const AppConfig& config);
+// Appends "[YYYY-MM-DD HH:MM:SS] text" to backup.log (never throws).
+void appendFileLog(const AppConfig& config, const QString& text);
