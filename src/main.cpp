@@ -25,6 +25,17 @@
 #include <QThread>
 #include <QWidget>
 #include <QMenuBar>
+#include <QPainter>
+#include <QToolButton>
+#include <QPlainTextEdit>
+#include <QMenu>
+#include <QFrame>
+#include <QGridLayout>
+#include <QFileDialog>
+#include <QClipboard>
+#include <QSettings>
+#include <QStorageInfo>
+#include <QPalette>
 #include <QAction>
 
 #include <openssl/sha.h>
@@ -495,12 +506,52 @@ static bool runBackup(Config& config, const BackupCallbacks& cb, QString* error)
     return ok;
 }
 
+class ArcGauge : public QWidget {
+public:
+    ArcGauge(const QString& title, QWidget* parent = nullptr)
+        : QWidget(parent), title_(title) {
+        setMinimumSize(120, 128);
+    }
+    void setValue(int pct, const QString& sub) {
+        pct_ = qBound(0, pct, 100);
+        sub_ = sub;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r = QRectF(rect()).adjusted(14, 14, -14, -40);
+        p.setPen(QPen(QColor("#334463"), 10, Qt::SolidLine, Qt::RoundCap));
+        p.drawArc(r, 225 * 16, -270 * 16);
+        p.setPen(QPen(QColor("#10b981"), 10, Qt::SolidLine, Qt::RoundCap));
+        p.drawArc(r, 225 * 16, -int(270 * 16 * pct_ / 100.0));
+        p.setPen(palette().color(QPalette::WindowText));
+        QFont big = font();
+        big.setBold(true);
+        big.setPointSizeF(font().pointSizeF() * 1.2);
+        p.setFont(big);
+        p.drawText(r, Qt::AlignCenter, QString("%1%").arg(pct_));
+        QFont small = font();
+        small.setPointSizeF(font().pointSizeF() * 0.85);
+        p.setFont(small);
+        p.drawText(QRectF(0, height() - 36, width(), 16), Qt::AlignCenter, title_);
+        p.drawText(QRectF(0, height() - 20, width(), 16), Qt::AlignCenter, sub_);
+    }
+
+private:
+    QString title_;
+    QString sub_;
+    int pct_ = 0;
+};
+
 class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(Config config)
         : config_(std::move(config)) {
         setWindowTitle(QString("HomeGrid Backup C++ %1").arg(APP_VERSION));
-        resize(760, 500);
+        resize(980, 640);
 
         cppConfig_.server = config_.server;
         cppConfig_.loginPin = config_.loginPin;
@@ -512,96 +563,448 @@ public:
         cppConfig_.noClean = config_.noClean;
         cppConfig_.keepLast = config_.keepLast;
         cppConfig_.language = config_.language;
+        cppConfig_.theme = loadTheme();
 
-        auto* fileMenu = menuBar()->addMenu("File");
-        QAction* openFolder = fileMenu->addAction("Open backup folder");
-        connect(openFolder, &QAction::triggered, this, [this]() {
-            openPathNative(cppConfig_.backupDir);
-        });
-        QAction* exitAction = fileMenu->addAction("Exit");
-        connect(exitAction, &QAction::triggered, this, &QWidget::close);
-        auto* toolsMenu = menuBar()->addMenu("Tools");
-        QAction* settingsAction = toolsMenu->addAction("Settings");
-        connect(settingsAction, &QAction::triggered, this, [this]() {
-            SettingsDialog dialog(cppConfig_, this);
-            dialog.exec();
-        });
-        QAction* statsAction = toolsMenu->addAction("Statistics");
-        connect(statsAction, &QAction::triggered, this, [this]() {
-            StatsDialog dialog(cppConfig_, this);
-            dialog.exec();
-        });
-        QAction* operationsAction = toolsMenu->addAction("Operations");
-        connect(operationsAction, &QAction::triggered, this, [this]() {
-            OperationsDialog dialog(cppConfig_, this);
-            dialog.exec();
-        });
-        QAction* analyzerAction =
-            toolsMenu->addAction("GFS / SHA-256 Analyzer");
-        connect(analyzerAction, &QAction::triggered, this, [this]() {
-            AnalyzerDialog dialog(cppConfig_, this);
-            dialog.exec();
-        });
-        QAction* reportAction = toolsMenu->addAction("Report");
-        connect(reportAction, &QAction::triggered, this, [this]() {
-            ReportDialog dialog(cppConfig_, this);
-            dialog.exec();
-        });
-        QAction* lanAction = toolsMenu->addAction("Scan LAN");
-        connect(lanAction, &QAction::triggered, this, [this]() {
-            log_->append("Scanning LAN for HomeGrid Monitor...");
-            std::thread([this]() {
-                QStringList servers = scanLanServers();
-                QString text = servers.isEmpty()
-                    ? "No servers found."
-                    : "Found: " + servers.join(", ");
-                QMetaObject::invokeMethod(this, [this, text]() {
-                    log_->append(text);
-                }, Qt::QueuedConnection);
-            }).detach();
-        });
-        QAction* benchmarkAction =
-            toolsMenu->addAction("Local Benchmark");
-        connect(benchmarkAction, &QAction::triggered, this, [this]() {
-            BenchmarkDialog dialog(cppConfig_, this);
-            dialog.exec();
-        });
-        QAction* globalStatsAction =
-            toolsMenu->addAction("Global Speed Statistics");
-        connect(globalStatsAction, &QAction::triggered, this, [this]() {
-            GlobalStatsDialog dialog(cppConfig_, this);
-            dialog.exec();
-        });
-
-        auto* central = new QWidget(this);
-        auto* layout = new QVBoxLayout(central);
-        server_ = new QLineEdit(config_.server, central);
-        pin_ = new QLineEdit(config_.loginPin, central);
-        pin_->setEchoMode(QLineEdit::Password);
-        progress_ = new QProgressBar(central);
-        log_ = new QTextEdit(central);
-        log_->setReadOnly(true);
-
-        layout->addWidget(new QLabel("Server:"));
-        layout->addWidget(server_);
-        layout->addWidget(new QLabel("LOGIN PIN:"));
-        layout->addWidget(pin_);
-        layout->addWidget(progress_);
-
-        start_ = new QPushButton("Start backup");
-        layout->addWidget(start_);
-        layout->addWidget(log_);
-        setCentralWidget(central);
-
-        connect(start_, &QPushButton::clicked, this, &MainWindow::startBackup);
+        buildUi();
+        applyTheme(cppConfig_.theme);
+        refreshStorage();
+        refreshFavorites();
     }
 
 private:
+    bool uk() const { return cppConfig_.language == "uk"; }
+    QString T(const QString& uaText, const QString& enText) const {
+        return uk() ? uaText : enText;
+    }
+
+    QString loadTheme() const {
+        QSettings s("HomeGrid", "HomeGridBackupCpp");
+        return s.value("theme", cppConfig_.theme).toString();
+    }
+    void saveSetting(const QString& key, const QVariant& value) {
+        QSettings s("HomeGrid", "HomeGridBackupCpp");
+        s.setValue(key, value);
+    }
+
+    QFrame* card(const QString& name) {
+        auto* f = new QFrame(this);
+        f->setObjectName(name);
+        f->setProperty("card", true);
+        return f;
+    }
+
+    void buildUi() {
+        auto* central = new QWidget(this);
+        central->setObjectName("root");
+        setCentralWidget(central);
+        auto* root = new QVBoxLayout(central);
+        root->setContentsMargins(12, 10, 12, 10);
+        root->setSpacing(8);
+
+        // Header
+        auto* header = card("header");
+        auto* hl = new QHBoxLayout(header);
+        burger_ = new QToolButton(header);
+        burger_->setText("\u2630");
+        burger_->setPopupMode(QToolButton::InstantPopup);
+        burger_->setMenu(buildBurgerMenu());
+        title_ = new QLabel(T("HomeGrid Backup", "HomeGrid Backup"), header);
+        title_->setAlignment(Qt::AlignCenter);
+        QFont tf = title_->font();
+        tf.setBold(true);
+        tf.setPointSize(tf.pointSize() + 4);
+        title_->setFont(tf);
+        themeBtn_ = new QPushButton(header);
+        connect(themeBtn_, &QPushButton::clicked, this, &MainWindow::toggleTheme);
+        modeBtn_ = new QPushButton(T("Графіка \u25be", "Graphics \u25be"), header);
+        connect(modeBtn_, &QPushButton::clicked, this, [this]() {
+            QMenu m(this);
+            m.addAction(T("Повна графіка", "Full graphics"));
+            m.addAction(T("LITE (швидкий текст)", "LITE (fast text)"));
+            m.exec(modeBtn_->mapToGlobal(QPoint(0, modeBtn_->height())));
+        });
+        hl->addWidget(burger_);
+        hl->addWidget(title_, 1);
+        hl->addWidget(themeBtn_);
+        hl->addWidget(modeBtn_);
+        root->addWidget(header);
+
+        // Top split: connection | storage & analytics
+        auto* top = new QHBoxLayout();
+        top->setSpacing(8);
+
+        auto* conn = card("cardConn");
+        auto* cl = new QVBoxLayout(conn);
+        auto* cTitle = new QLabel(T("Підключення", "Connection"), conn);
+        cTitle->setAlignment(Qt::AlignCenter);
+        cl->addWidget(cTitle);
+        auto* grid = new QGridLayout();
+        grid->addWidget(new QLabel(T("Сервер:", "Server:"), conn), 0, 0);
+        server_ = new QLineEdit(config_.server, conn);
+        grid->addWidget(server_, 0, 1);
+        scanBtn_ = new QPushButton(T("Сканувати", "Scan"), conn);
+        connect(scanBtn_, &QPushButton::clicked, this, &MainWindow::scanServers);
+        grid->addWidget(scanBtn_, 0, 2);
+        grid->addWidget(new QLabel("PIN:", conn), 1, 0);
+        pin_ = new QLineEdit(config_.loginPin, conn);
+        pin_->setEchoMode(QLineEdit::Password);
+        grid->addWidget(pin_, 1, 1);
+        connectBtn_ = new QPushButton(T("Підключитися", "Connect"), conn);
+        connect(connectBtn_, &QPushButton::clicked, this, &MainWindow::doConnect);
+        grid->addWidget(connectBtn_, 1, 2);
+        grid->addWidget(new QLabel(T("Обрані:", "Favorites:"), conn), 2, 0);
+        favBar_ = new QHBoxLayout();
+        grid->addLayout(favBar_, 2, 1);
+        historyBtn_ = new QPushButton(T("Історія", "History"), conn);
+        connect(historyBtn_, &QPushButton::clicked, this, &MainWindow::showHistory);
+        grid->addWidget(historyBtn_, 2, 2);
+        cl->addLayout(grid);
+        cl->addStretch(1);
+        top->addWidget(conn, 1);
+
+        auto* stat = card("cardStat");
+        auto* sl = new QVBoxLayout(stat);
+        auto* sTitle = new QLabel(T("Сховище та аналітика", "Storage & analytics"), stat);
+        sTitle->setAlignment(Qt::AlignCenter);
+        sl->addWidget(sTitle);
+        auto* statBtns = new QGridLayout();
+        auto addStat = [&](const QString& text, auto slot) {
+            auto* b = new QPushButton(text, stat);
+            connect(b, &QPushButton::clicked, this, slot);
+            return b;
+        };
+        statBtns->addWidget(addStat(T("Локальна статистика", "Local stats"),
+            &MainWindow::openStats), 0, 0);
+        statBtns->addWidget(addStat(T("Швидкість", "Work speed"),
+            &MainWindow::openGlobalStats), 0, 1);
+        statBtns->addWidget(addStat(T("Журнал", "Journal"),
+            &MainWindow::openOperations), 0, 2);
+        statBtns->addWidget(addStat(T("Перевірка SHA", "Verify SHA"),
+            &MainWindow::openAnalyzer), 0, 3);
+        sl->addLayout(statBtns);
+        kpi_ = new QLabel(stat);
+        kpi_->setAlignment(Qt::AlignCenter);
+        sl->addWidget(kpi_);
+        sl->addStretch(1);
+        top->addWidget(stat, 1);
+        root->addLayout(top);
+
+        // Progress card
+        auto* prog = card("cardProg");
+        auto* pl = new QVBoxLayout(prog);
+        auto* pTop = new QHBoxLayout();
+        auto* left = new QVBoxLayout();
+        stage_ = new QLabel(T("Очікування", "Idle"), prog);
+        QFont sf = stage_->font();
+        sf.setBold(true);
+        stage_->setFont(sf);
+        left->addWidget(stage_);
+        auto* dirRow = new QHBoxLayout();
+        dirRow->addWidget(new QLabel(T("Локальна папка:", "Local folder:"), prog));
+        dirEdit_ = new QLineEdit(cppConfig_.backupDir, prog);
+        dirRow->addWidget(dirEdit_, 1);
+        chooseDirBtn_ = new QPushButton(T("Обрати", "Choose"), prog);
+        connect(chooseDirBtn_, &QPushButton::clicked, this, &MainWindow::chooseDir);
+        dirRow->addWidget(chooseDirBtn_);
+        openDirBtn_ = new QPushButton("\u2197", prog);
+        connect(openDirBtn_, &QPushButton::clicked, this, &MainWindow::openFolder);
+        dirRow->addWidget(openDirBtn_);
+        left->addLayout(dirRow);
+        diskLbl_ = new QLabel(prog);
+        left->addWidget(diskLbl_);
+        lastLbl_ = new QLabel(prog);
+        left->addWidget(lastLbl_);
+        left->addStretch(1);
+        pTop->addLayout(left, 1);
+
+        auto* gauges = new QHBoxLayout();
+        gaugeMain_ = new ArcGauge(T("Загальний", "Overall"), prog);
+        gaugePack_ = new ArcGauge(T("Стиснення", "Compression"), prog);
+        gaugeCopy_ = new ArcGauge(T("Копіювання", "Copy"), prog);
+        gauges->addWidget(gaugeMain_);
+        gauges->addWidget(gaugePack_);
+        gauges->addWidget(gaugeCopy_);
+        pTop->addLayout(gauges, 2);
+        pl->addLayout(pTop);
+
+        progress_ = new QProgressBar(prog);
+        progress_->setRange(0, 100);
+        pl->addWidget(progress_);
+        root->addWidget(prog);
+
+        // Log card
+        auto* logCard = card("cardLog");
+        auto* ll = new QVBoxLayout(logCard);
+        auto* lh = new QHBoxLayout();
+        auto* lt = new QLabel(T("Системний лог", "System log"), logCard);
+        lh->addWidget(lt);
+        lh->addStretch(1);
+        auto addLogBtn = [&](const QString& text, auto slot) {
+            auto* b = new QPushButton(text, logCard);
+            connect(b, &QPushButton::clicked, this, slot);
+            lh->addWidget(b);
+            return b;
+        };
+        addLogBtn(T("Очистити", "Clear"), &MainWindow::clearLog);
+        copyErrBtn_ = addLogBtn(T("Копіювати помилку", "Copy error"),
+                                &MainWindow::copyLastError);
+        copyErrBtn_->setEnabled(false);
+        addLogBtn(T("Відкрити лог", "Open log"), &MainWindow::openLogFile);
+        filterBtn_ = addLogBtn(T("Фільтр WARN + ERR", "Filter WARN + ERR"),
+                               &MainWindow::toggleFilter);
+        filterBtn_->setCheckable(true);
+        ll->addLayout(lh);
+        log_ = new QPlainTextEdit(logCard);
+        log_->setReadOnly(true);
+        log_->setMaximumBlockCount(5000);
+        ll->addWidget(log_, 1);
+        root->addWidget(logCard, 1);
+
+        // Footer
+        auto* footer = card("footer");
+        auto* fl = new QHBoxLayout(footer);
+        startBtn_ = new QPushButton(T("▶ ЗАПУСТИТИ БЕКАП", "▶ START BACKUP"), footer);
+        startBtn_->setObjectName("startBtn");
+        connect(startBtn_, &QPushButton::clicked, this, &MainWindow::startBackup);
+        fl->addWidget(startBtn_);
+        fl->addStretch(1);
+        auto* settingsBtn = new QPushButton(T("⚙ Налаштування", "⚙ Settings"), footer);
+        connect(settingsBtn, &QPushButton::clicked, this, &MainWindow::openSettings);
+        auto* aboutBtn = new QPushButton(T("ℹ Про програму", "ℹ About"), footer);
+        connect(aboutBtn, &QPushButton::clicked, this, &MainWindow::openAbout);
+        auto* exitBtn = new QPushButton(T("✖ Вихід", "✖ Exit"), footer);
+        connect(exitBtn, &QPushButton::clicked, this, &QWidget::close);
+        fl->addWidget(settingsBtn);
+        fl->addWidget(aboutBtn);
+        fl->addWidget(exitBtn);
+        root->addWidget(footer);
+    }
+
+    QMenu* buildBurgerMenu() {
+        auto* m = new QMenu(this);
+        m->addAction(T("▶  Запустити бекап", "▶  Start backup"), this,
+                     &MainWindow::startBackup);
+        m->addAction(T("🔍  Автопошук", "🔍  Auto scan"), this,
+                     &MainWindow::scanServers);
+        m->addAction(T("📂  Відкрити папку бекапів", "📂  Open backup folder"),
+                     this, &MainWindow::openFolder);
+        m->addSeparator();
+        m->addAction(T("📊  Статистика", "📊  Statistics"), this,
+                     &MainWindow::openStats);
+        m->addAction(T("📋  Журнал операцій", "📋  Operations"), this,
+                     &MainWindow::openOperations);
+        m->addAction(T("🛡  Аналіз GFS / SHA-256", "🛡  GFS / SHA-256 analyzer"),
+                     this, &MainWindow::openAnalyzer);
+        m->addAction(T("📄  Звіт", "📄  Report"), this, &MainWindow::openReport);
+        m->addAction(T("⚡  Локальний тест швидкості", "⚡  Local benchmark"),
+                     this, &MainWindow::openBenchmark);
+        m->addSeparator();
+        m->addAction(T("⚙  Налаштування", "⚙  Settings"), this,
+                     &MainWindow::openSettings);
+        m->addAction(T("ℹ  Про програму", "ℹ  About"), this,
+                     &MainWindow::openAbout);
+        m->addSeparator();
+        m->addAction(T("✖  Вихід", "✖  Exit"), this, &QWidget::close);
+        return m;
+    }
+
+    void applyTheme(const QString& theme) {
+        cppConfig_.theme = theme;
+        const bool dark = theme != "light";
+        themeBtn_->setText(dark ? T("🌙 Темна", "🌙 Dark") : T("☀ Світла", "☀ Light"));
+        const QString bg = dark ? "#090e1a" : "#eef2f8";
+        const QString card = dark ? "#1e2b45" : "#e6ecf5";
+        const QString text = dark ? "#e2e8f0" : "#0f172a";
+        const QString field = dark ? "#0d1526" : "#f8fafc";
+        const QString border = dark ? "#334463" : "#cbd5e1";
+        setStyleSheet(QString(
+            "QWidget#root { background: %1; color: %3; }"
+            "QFrame[card=\"true\"] { background: %2; border-radius: 12px; }"
+            "QFrame#header { background: %2; border-radius: 11px; }"
+            "QFrame#footer { background: %2; border-radius: 11px; }"
+            "QLabel, QCheckBox { color: %3; background: transparent; }"
+            "QLineEdit, QPlainTextEdit { background: %4; color: %3;"
+            "  border: 1px solid %5; border-radius: 6px; padding: 4px; }"
+            "QPushButton, QToolButton { background: %4; color: %3;"
+            "  border: 1px solid %5; border-radius: 7px; padding: 4px 10px; }"
+            "QPushButton:hover, QToolButton:hover { border-color: #60a5fa; }"
+            "QPushButton#startBtn { background: #059669; color: white; font-weight: bold; }"
+            "QProgressBar { background: %4; border: 1px solid %5; border-radius: 6px;"
+            "  text-align: center; color: %3; }"
+            "QProgressBar::chunk { background: #10b981; border-radius: 5px; }"
+            "QMenu { background: %4; color: %3; }"
+        ).arg(bg, card, text, field, border));
+        saveSetting("theme", theme);
+    }
+
+    void toggleTheme() {
+        applyTheme(cppConfig_.theme == "light" ? "dark" : "light");
+    }
+
+    void refreshStorage() {
+        const QString dir = dirEdit_->text().trimmed();
+        QStorageInfo info(dir.isEmpty() ? QDir::homePath() : dir);
+        if (info.isValid() && info.bytesTotal() > 0) {
+            const double freeGb = info.bytesAvailable() / 1073741824.0;
+            const double totalGb = info.bytesTotal() / 1073741824.0;
+            const int usedPct = int(100.0 * (totalGb - freeGb) / totalGb);
+            diskLbl_->setText(T("Диск: %1% · вільно %2 ГБ", "Disk: %1% · free %2 GB")
+                .arg(usedPct).arg(QString::number(freeGb, 'f', 1)));
+            gaugeMain_->setValue(0, "");
+        } else {
+            diskLbl_->setText(T("Диск: —", "Disk: —"));
+        }
+        const QString last = QSettings("HomeGrid", "HomeGridBackupCpp")
+                                 .value("lastBackup").toString();
+        lastLbl_->setText(T("Останній бекап: ", "Last backup: ") +
+                          (last.isEmpty() ? QStringLiteral("—") : last));
+        kpi_->setText(T("Бекапів: —", "Backups: —"));
+    }
+
+    void refreshFavorites() {
+        QLayoutItem* item;
+        while ((item = favBar_->takeAt(0))) {
+            if (item->widget()) item->widget()->deleteLater();
+            delete item;
+        }
+        QSettings s("HomeGrid", "HomeGridBackupCpp");
+        const QStringList favs = s.value("favorites").toStringList();
+        for (const QString& url : favs) {
+            auto* b = new QPushButton(url, this);
+            b->setToolTip(url + T(" (ПКМ — прибрати)", " (right-click to remove)"));
+            connect(b, &QPushButton::clicked, this, [this, url]() {
+                server_->setText(url);
+            });
+            b->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(b, &QWidget::customContextMenuRequested, this, [this, url]() {
+                QStringList list = QSettings("HomeGrid", "HomeGridBackupCpp")
+                                       .value("favorites").toStringList();
+                list.removeAll(url);
+                saveSetting("favorites", list);
+                refreshFavorites();
+            });
+            favBar_->addWidget(b);
+        }
+        auto* add = new QPushButton(T("+ Додати", "+ Add"), this);
+        connect(add, &QPushButton::clicked, this, [this]() {
+            QString url = server_->text().trimmed();
+            if (url.isEmpty()) return;
+            QStringList list = QSettings("HomeGrid", "HomeGridBackupCpp")
+                                   .value("favorites").toStringList();
+            if (!list.contains(url) && list.size() < 8) list << url;
+            saveSetting("favorites", list);
+            refreshFavorites();
+        });
+        favBar_->addWidget(add);
+        favBar_->addStretch(1);
+    }
+
+    void doConnect() {
+        config_.server = server_->text().trimmed();
+        config_.loginPin = pin_->text().trimmed();
+        cppConfig_.server = config_.server;
+        cppConfig_.loginPin = config_.loginPin;
+        log_->appendPlainText(T("Сервер: ", "Server: ") + config_.server);
+    }
+
+    void scanServers() {
+        log_->appendPlainText(T("Сканування LAN для HomeGrid Monitor...",
+                                "Scanning LAN for HomeGrid Monitor..."));
+        std::thread([this]() {
+            QStringList servers = scanLanServers();
+            QMetaObject::invokeMethod(this, [this, servers]() {
+                if (servers.isEmpty()) {
+                    log_->appendPlainText(T("Сервери не знайдено.", "No servers found."));
+                    return;
+                }
+                QMenu m(this);
+                for (const QString& s : servers) {
+                    m.addAction(s, this, [this, s]() { server_->setText(s); });
+                }
+                m.exec(scanBtn_->mapToGlobal(QPoint(0, scanBtn_->height())));
+            }, Qt::QueuedConnection);
+        }).detach();
+    }
+
+    void showHistory() {
+        QStringList list = QSettings("HomeGrid", "HomeGridBackupCpp")
+                               .value("favorites").toStringList();
+        if (list.isEmpty()) {
+            log_->appendPlainText(T("Історія порожня.", "History is empty."));
+            return;
+        }
+        QMenu m(this);
+        for (const QString& s : list) m.addAction(s, this, [this, s]() { server_->setText(s); });
+        m.exec(historyBtn_->mapToGlobal(QPoint(0, historyBtn_->height())));
+    }
+
+    void chooseDir() {
+        const QString dir = QFileDialog::getExistingDirectory(
+            this, T("Оберіть папку", "Choose folder"), dirEdit_->text());
+        if (dir.isEmpty()) return;
+        dirEdit_->setText(dir);
+        cppConfig_.backupDir = dir;
+        config_.backupDir = dir;
+        saveAppConfig(cppConfig_);
+        refreshStorage();
+    }
+
+    void openFolder() { openPathNative(dirEdit_->text()); }
+    void openStats() { StatsDialog d(cppConfig_, this); d.exec(); }
+    void openGlobalStats() { GlobalStatsDialog d(cppConfig_, this); d.exec(); }
+    void openOperations() { OperationsDialog d(cppConfig_, this); d.exec(); }
+    void openAnalyzer() { AnalyzerDialog d(cppConfig_, this); d.exec(); }
+    void openReport() { ReportDialog d(cppConfig_, this); d.exec(); }
+    void openBenchmark() { BenchmarkDialog d(cppConfig_, this); d.exec(); }
+    void openSettings() {
+        SettingsDialog d(cppConfig_, this);
+        d.exec();
+        refreshStorage();
+    }
+    void openAbout() {
+        QMessageBox::about(this, T("Про програму", "About"),
+                           QString("HomeGrid Backup C++ %1").arg(APP_VERSION));
+    }
+
+    void clearLog() {
+        log_->clear();
+        copyErrBtn_->setEnabled(false);
+        lastError_.clear();
+    }
+    void copyLastError() {
+        if (!lastError_.isEmpty()) QApplication::clipboard()->setText(lastError_);
+    }
+    void openLogFile() {
+        openPathNative(cppConfig_.logsDir.isEmpty() ? cppConfig_.backupDir
+                                                     : cppConfig_.logsDir);
+    }
+    void toggleFilter() {
+        const bool on = filterBtn_->isChecked();
+        filterOn_ = on;
+        QStringList lines = allLog_;
+        log_->clear();
+        for (const QString& l : lines) {
+            if (!on || l.contains("WARN") || l.contains("ERR")) log_->appendPlainText(l);
+        }
+    }
+    void appendLog(const QString& text) {
+        allLog_ << text;
+        if (!filterOn_ || text.contains("WARN") || text.contains("ERR"))
+            log_->appendPlainText(text);
+        if (text.contains("ERR")) {
+            lastError_ = text;
+            copyErrBtn_->setEnabled(true);
+        }
+    }
+
     void startBackup() {
         config_.server = server_->text().trimmed();
         config_.loginPin = pin_->text().trimmed();
-        start_->setEnabled(false);
+        startBtn_->setEnabled(false);
         progress_->setValue(0);
+        gaugeMain_->setValue(0, "");
+        stage_->setText(T("Бекап триває", "Backup running"));
+        allLog_.clear();
         log_->clear();
 
         std::thread([this]() {
@@ -609,20 +1012,27 @@ private:
             BackupCallbacks cb;
             cb.log = [this](const QString& text) {
                 QMetaObject::invokeMethod(this, [this, text]() {
-                    log_->append(text);
+                    appendLog(text);
                 }, Qt::QueuedConnection);
             };
             cb.progress = [this](int pct) {
                 QMetaObject::invokeMethod(this, [this, pct]() {
                     progress_->setValue(pct);
+                    gaugeMain_->setValue(pct, "");
                 }, Qt::QueuedConnection);
             };
             bool ok = runBackup(config_, cb, &error);
             QMetaObject::invokeMethod(this, [this, ok, error]() {
-                start_->setEnabled(true);
-                if (!ok) {
-                    log_->append("ERROR: " + error);
-                    QMessageBox::warning(this, "Backup failed", error);
+                startBtn_->setEnabled(true);
+                if (ok) {
+                    stage_->setText(T("Готово", "Done"));
+                    saveSetting("lastBackup",
+                                QDateTime::currentDateTime().toString("dd.MM.yyyy HH:mm"));
+                    refreshStorage();
+                } else {
+                    stage_->setText(T("Помилка", "Error"));
+                    appendLog("ERROR: " + error);
+                    QMessageBox::warning(this, T("Помилка бекапу", "Backup failed"), error);
                 }
             }, Qt::QueuedConnection);
         }).detach();
@@ -630,11 +1040,34 @@ private:
 
     Config config_;
     AppConfig cppConfig_;
+    QToolButton* burger_ = nullptr;
+    QLabel* title_ = nullptr;
+    QPushButton* themeBtn_ = nullptr;
+    QPushButton* modeBtn_ = nullptr;
     QLineEdit* server_ = nullptr;
     QLineEdit* pin_ = nullptr;
+    QPushButton* scanBtn_ = nullptr;
+    QPushButton* connectBtn_ = nullptr;
+    QPushButton* historyBtn_ = nullptr;
+    QHBoxLayout* favBar_ = nullptr;
+    QLabel* kpi_ = nullptr;
+    QLabel* stage_ = nullptr;
+    QLineEdit* dirEdit_ = nullptr;
+    QPushButton* chooseDirBtn_ = nullptr;
+    QPushButton* openDirBtn_ = nullptr;
+    QLabel* diskLbl_ = nullptr;
+    QLabel* lastLbl_ = nullptr;
+    ArcGauge* gaugeMain_ = nullptr;
+    ArcGauge* gaugePack_ = nullptr;
+    ArcGauge* gaugeCopy_ = nullptr;
     QProgressBar* progress_ = nullptr;
-    QTextEdit* log_ = nullptr;
-    QPushButton* start_ = nullptr;
+    QPlainTextEdit* log_ = nullptr;
+    QPushButton* copyErrBtn_ = nullptr;
+    QPushButton* filterBtn_ = nullptr;
+    QPushButton* startBtn_ = nullptr;
+    QStringList allLog_;
+    QString lastError_;
+    bool filterOn_ = false;
 };
 
 static int runCli(Config& config, const QStringList& args) {
