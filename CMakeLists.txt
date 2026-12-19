@@ -31,6 +31,7 @@ add_executable(homegrid-backup-cpp
     src/Benchmark.cpp
     src/ArchiveLedger.cpp
     src/SpeedStats.cpp
+    src/NetUtil.cpp
 )
 
 target_include_directories(homegrid-backup-cpp PRIVATE src)
@@ -53,3 +54,11 @@ target_link_libraries(homegrid-backup-cpp-tests
 )
 add_test(NAME homegrid_backup_cpp_modules
          COMMAND homegrid-backup-cpp-tests)
+
+add_executable(homegrid-backup-cpp-golden
+    tests/cpp/test_golden.cpp
+    src/NetUtil.cpp
+)
+target_include_directories(homegrid-backup-cpp-golden PRIVATE src)
+add_test(NAME homegrid_backup_cpp_golden
+         COMMAND homegrid-backup-cpp-golden)

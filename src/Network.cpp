@@ -1,4 +1,5 @@
 #include "Network.h"
+#include "NetUtil.h"
 
 #include <QEventLoop>
 #include <QFile>
@@ -19,11 +20,11 @@ NetworkClient::NetworkClient(AppConfig* config)
 }
 
 QString NetworkClient::normalizeServer(QString server) const {
-    server = server.trimmed();
-    if (server.isEmpty()) return {};
-    if (!server.contains("://")) server.prepend("http://");
-    if (server.endsWith('/')) server.chop(1);
-    return server;
+    // Same rules as core/network.py normalize_server_url (port 18899 default,
+    // homegridmonitor.com for bare names, lowercase host). The skip flag ("!")
+    // is only used by the Python host check, which this build does not run.
+    const auto result = hgb::normalize_server_url(server.toStdString());
+    return QString::fromStdString(result.first);
 }
 
 HttpResult NetworkClient::request(const QUrl& url,

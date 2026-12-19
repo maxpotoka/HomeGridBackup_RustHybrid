@@ -81,6 +81,7 @@ __pycache__/
 !/tests/test_local_log_storage.py
 !/tests/cpp/
 /tests/cpp/*
+!/tests/cpp/test_golden.cpp
 !/tests/cpp/test_modules.cpp
 
 !/packaging/windows_user_setup.iss

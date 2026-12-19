@@ -499,7 +499,7 @@ class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(Config config)
         : config_(std::move(config)) {
-        setWindowTitle("HomeGrid Backup C++");
+        setWindowTitle(QString("HomeGrid Backup C++ %1").arg(APP_VERSION));
         resize(760, 500);
 
         cppConfig_.server = config_.server;
