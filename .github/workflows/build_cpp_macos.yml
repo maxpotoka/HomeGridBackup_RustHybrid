@@ -3,6 +3,14 @@ name: Build C++ HomeGrid Backup for macOS
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "CMakeLists.txt"
+      - "CHANGELOG.md"
+      - ".github/workflows/build_cpp_*.yml"
     tags:
       - "v-cpp-*"
 
