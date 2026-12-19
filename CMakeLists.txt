@@ -20,7 +20,6 @@ add_executable(homegrid-backup-cpp
     src/Network.cpp
     src/Gfs.cpp
     src/Scheduler.cpp
-    src/Cloud.cpp
     src/I18n.cpp
     src/Files.cpp
     src/Tray.cpp

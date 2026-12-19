@@ -1,6 +1,5 @@
 #include "Backup.h"
 
-#include "Cloud.h"
 #include "Gfs.h"
 #include "Integrity.h"
 #include "Network.h"
@@ -173,13 +172,6 @@ bool runCppBackup(AppConfig& config,
     if (sha.open(QIODevice::WriteOnly | QIODevice::Truncate))
         sha.write(integrity.sha256.toUtf8() + "\n");
 
-    if (config.mirrorEnabled && !config.mirrorDir.isEmpty()) {
-        QDir().mkpath(config.mirrorDir);
-        QString name = QFileInfo(finalPath).fileName();
-        QFile::copy(finalPath, QDir(config.mirrorDir).filePath(name));
-        QFile::copy(finalPath + ".sha256",
-                    QDir(config.mirrorDir).filePath(name + ".sha256"));
-    }
     if (config.networkEnabled && !config.networkDir.isEmpty()) {
         QDir().mkpath(config.networkDir);
         QString name = QFileInfo(finalPath).fileName();
@@ -187,12 +179,6 @@ bool runCppBackup(AppConfig& config,
         QFile::copy(finalPath + ".sha256",
                     QDir(config.networkDir).filePath(name + ".sha256"));
     }
-    if (config.cloudEnabled) {
-        CloudSyncResult cloud = syncCloud(config, finalPath);
-        if (!cloud.ok) report(context, logCallback,
-                              "Cloud sync warning: " + cloud.error);
-    }
-
     applyGfsRetention(config);
     QJsonObject operation;
     operation["ts"] =

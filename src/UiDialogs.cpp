@@ -36,10 +36,7 @@ SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
     auto* editorPin = new QLineEdit(config.editorPin);
     editorPin->setEchoMode(QLineEdit::Password);
     auto* backupDir = new QLineEdit(config.backupDir);
-    auto* mirrorDir = new QLineEdit(config.mirrorDir);
     auto* networkDir = new QLineEdit(config.networkDir);
-    auto* cloudRemote = new QLineEdit(config.cloudRemote);
-    auto* cloudPath = new QLineEdit(config.cloudPath);
     auto* schedule = new QLineEdit(config.scheduleTime);
     auto* keep = new QLineEdit(QString::number(config.keepLast));
     auto* lang = new QComboBox();
@@ -54,12 +51,8 @@ SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
     archive->setCurrentText(config.archiveFormat);
     auto* local = new QCheckBox("Local storage");
     local->setChecked(config.localEnabled);
-    auto* mirror = new QCheckBox("Mirror");
-    mirror->setChecked(config.mirrorEnabled);
     auto* network = new QCheckBox("Network storage");
     network->setChecked(config.networkEnabled);
-    auto* cloud = new QCheckBox("Cloud storage");
-    cloud->setChecked(config.cloudEnabled);
     auto* tray = new QCheckBox("System tray");
     tray->setChecked(config.trayEnabled);
 
@@ -67,19 +60,14 @@ SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
     form->addRow("LOGIN PIN", loginPin);
     form->addRow("EDITOR PIN", editorPin);
     form->addRow("Backup folder", backupDir);
-    form->addRow("Mirror folder", mirrorDir);
     form->addRow("Network folder", networkDir);
-    form->addRow("Cloud remote", cloudRemote);
-    form->addRow("Cloud path", cloudPath);
     form->addRow("Schedule (HH:MM)", schedule);
     form->addRow("Archives to keep", keep);
     form->addRow("Language", lang);
     form->addRow("Theme", theme);
     form->addRow("Archive format", archive);
     form->addRow(local);
-    form->addRow(mirror);
     form->addRow(network);
-    form->addRow(cloud);
     form->addRow(tray);
     layout->addLayout(form);
 
@@ -92,19 +80,14 @@ SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
         config.loginPin = loginPin->text().trimmed();
         config.editorPin = editorPin->text().trimmed();
         config.backupDir = backupDir->text().trimmed();
-        config.mirrorDir = mirrorDir->text().trimmed();
         config.networkDir = networkDir->text().trimmed();
-        config.cloudRemote = cloudRemote->text().trimmed();
-        config.cloudPath = cloudPath->text().trimmed();
         config.scheduleTime = schedule->text().trimmed();
         config.keepLast = keep->text().toInt();
         config.language = lang->currentData().toString();
         config.theme = theme->currentText();
         config.archiveFormat = archive->currentText();
         config.localEnabled = local->isChecked();
-        config.mirrorEnabled = mirror->isChecked();
         config.networkEnabled = network->isChecked();
-        config.cloudEnabled = cloud->isChecked();
         config.trayEnabled = tray->isChecked();
         saveAppConfig(config);
         QString schedulerError;

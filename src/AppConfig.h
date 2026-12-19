@@ -10,13 +10,10 @@ struct AppConfig {
     QString sessionToken;
     QString clientToken;
     QString backupDir;
-    QString mirrorDir;
     QString networkDir;
     QString logsDir;
     QString language = "en";
     QString theme = "dark";
-    QString cloudRemote = "pcloud";
-    QString cloudPath = "HomeGridBackup";
     QString archiveFormat = "auto";
     QString scheduleTime = "03:00";
     QString deleteMode = "trash";
@@ -26,9 +23,7 @@ struct AppConfig {
     int dlChunkMb = 0;
     QJsonArray operationHistory;
     bool localEnabled = true;
-    bool mirrorEnabled = false;
     bool networkEnabled = false;
-    bool cloudEnabled = false;
     bool trayEnabled = true;
     bool minimizeToTray = true;
     bool noClean = false;

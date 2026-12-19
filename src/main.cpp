@@ -62,9 +62,7 @@ struct Config {
     QString sessionToken;
     QString clientToken = DEFAULT_CLIENT_TOKEN;
     QString backupDir;
-    QString mirrorDir;
     bool localEnabled = true;
-    bool mirrorEnabled = false;
     bool noClean = false;
     int keepLast = 5;
     QString language = "en";
@@ -100,9 +98,7 @@ static Config loadConfig() {
     c.sessionToken = o.value("session_token").toString();
     c.clientToken = o.value("client_token").toString(DEFAULT_CLIENT_TOKEN);
     c.backupDir = o.value("backup_dir").toString(c.backupDir);
-    c.mirrorDir = o.value("mirror_dir").toString();
     c.localEnabled = o.value("local_enabled").toBool(true);
-    c.mirrorEnabled = o.value("mirror_enabled").toBool(false);
     c.keepLast = o.value("keep_last_count").toInt(5);
     c.language = o.value("lang").toString("en");
     return c;
@@ -117,9 +113,7 @@ static void saveConfig(const Config& c) {
     o["session_token"] = c.sessionToken;
     o["client_token"] = c.clientToken;
     o["backup_dir"] = c.backupDir;
-    o["mirror_dir"] = c.mirrorDir;
     o["local_enabled"] = c.localEnabled;
-    o["mirror_enabled"] = c.mirrorEnabled;
     o["keep_last_count"] = c.keepLast;
     o["lang"] = c.language;
 
@@ -459,18 +453,6 @@ static bool runBackupLegacy(Config& config, const BackupCallbacks& cb, QString* 
     if (shaFile.open(QIODevice::WriteOnly | QIODevice::Truncate))
         shaFile.write(verify.sha256.toUtf8() + "\n");
 
-    if (config.mirrorEnabled && !config.mirrorDir.isEmpty()) {
-        const fs::path mirrorDir = expandPath(config.mirrorDir);
-        fs::create_directories(mirrorDir, ec);
-        if (!ec) {
-            fs::copy_file(finalPath, mirrorDir / finalPath.filename(),
-                          fs::copy_options::overwrite_existing, ec);
-            fs::copy_file(finalQt.toStdString() + ".sha256",
-                          mirrorDir / (finalPath.filename().string() + ".sha256"),
-                          fs::copy_options::overwrite_existing, ec);
-        }
-    }
-
     cb.progress(100);
     cb.log("Backup completed: " + finalQt);
     saveConfig(config);
@@ -485,9 +467,7 @@ static bool runBackup(Config& config, const BackupCallbacks& cb, QString* error)
     cppConfig.sessionToken = config.sessionToken;
     cppConfig.clientToken = config.clientToken;
     cppConfig.backupDir = config.backupDir;
-    cppConfig.mirrorDir = config.mirrorDir;
     cppConfig.localEnabled = config.localEnabled;
-    cppConfig.mirrorEnabled = config.mirrorEnabled;
     cppConfig.noClean = config.noClean;
     cppConfig.keepLast = config.keepLast;
     cppConfig.language = config.language;
@@ -528,9 +508,7 @@ public:
         cppConfig_.sessionToken = config_.sessionToken;
         cppConfig_.clientToken = config_.clientToken;
         cppConfig_.backupDir = config_.backupDir;
-        cppConfig_.mirrorDir = config_.mirrorDir;
         cppConfig_.localEnabled = config_.localEnabled;
-        cppConfig_.mirrorEnabled = config_.mirrorEnabled;
         cppConfig_.noClean = config_.noClean;
         cppConfig_.keepLast = config_.keepLast;
         cppConfig_.language = config_.language;
