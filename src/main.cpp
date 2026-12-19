@@ -958,7 +958,14 @@ private:
     void openBenchmark() { BenchmarkDialog d(cppConfig_, this); d.exec(); }
     void openSettings() {
         SettingsDialog d(cppConfig_, this);
-        d.exec();
+        if (d.exec() == QDialog::Accepted) {
+            config_.server = cppConfig_.server;
+            config_.loginPin = cppConfig_.loginPin;
+            server_->setText(cppConfig_.server);
+            pin_->setText(cppConfig_.loginPin);
+            dirEdit_->setText(cppConfig_.backupDir);
+            applyTheme(cppConfig_.theme);
+        }
         refreshStorage();
     }
     void openAbout() {

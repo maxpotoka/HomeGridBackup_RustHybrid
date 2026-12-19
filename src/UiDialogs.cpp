@@ -15,6 +15,12 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QStackedWidget>
+#include <QSpinBox>
+#include <QFileDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QPushButton>
 #include <QStorageInfo>
 #include <QTableWidget>
@@ -25,71 +31,229 @@
 
 SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
     : QDialog(parent) {
-    setWindowTitle("HomeGrid Backup - Settings");
-    resize(620, 520);
-    auto* layout = new QVBoxLayout(this);
-    auto* form = new QFormLayout();
+    const bool uk = config.language == "uk";
+    auto T = [uk](const char* ua, const char* en) {
+        return QString::fromUtf8(uk ? ua : en);
+    };
+    setWindowTitle(T("HomeGrid Backup - Налаштування", "HomeGrid Backup - Settings"));
+    resize(780, 520);
 
-    auto* server = new QLineEdit(config.server);
-    auto* loginPin = new QLineEdit(config.loginPin);
-    loginPin->setEchoMode(QLineEdit::Password);
-    auto* editorPin = new QLineEdit(config.editorPin);
-    editorPin->setEchoMode(QLineEdit::Password);
-    auto* backupDir = new QLineEdit(config.backupDir);
-    auto* schedule = new QLineEdit(config.scheduleTime);
-    auto* keep = new QLineEdit(QString::number(config.keepLast));
-    auto* lang = new QComboBox();
-    lang->addItem("English", "en");
-    lang->addItem("Ukrainian", "uk");
-    lang->setCurrentIndex(lang->findData(config.language));
-    auto* theme = new QComboBox();
-    theme->addItems({"dark", "light"});
-    theme->setCurrentText(config.theme);
-    auto* archive = new QComboBox();
+    auto* root = new QVBoxLayout(this);
+    auto* body = new QHBoxLayout();
+    auto* nav = new QListWidget(this);
+    nav->setFixedWidth(200);
+    nav->addItem(T("Зберігання та GFS", "Storage & GFS"));
+    nav->addItem(T("Розклад та запуск", "Schedule & launch"));
+    nav->addItem(T("Інтерфейс", "Interface"));
+    nav->addItem(T("Трей та безпека", "Tray & security"));
+    auto* pages = new QStackedWidget(this);
+    body->addWidget(nav);
+    body->addWidget(pages, 1);
+    root->addLayout(body, 1);
+
+    // Page 0: storage & GFS
+    auto* p0 = new QWidget(this);
+    auto* f0 = new QFormLayout(p0);
+    auto* localCheck = new QCheckBox(T("Локальне сховище", "Local storage"), p0);
+    localCheck->setChecked(config.localEnabled);
+    auto* backupDir = new QLineEdit(config.backupDir, p0);
+    auto* pickDir = new QPushButton(T("Обрати", "Choose"), p0);
+    QObject::connect(pickDir, &QPushButton::clicked, p0, [=]() {
+        QString d = QFileDialog::getExistingDirectory(p0, T("Оберіть папку", "Choose folder"),
+                                                      backupDir->text());
+        if (!d.isEmpty()) backupDir->setText(d);
+    });
+    auto* dirRow = new QHBoxLayout();
+    dirRow->addWidget(backupDir, 1);
+    dirRow->addWidget(pickDir);
+    auto* logsDir = new QLineEdit(config.logsDir, p0);
+    logsDir->setPlaceholderText(T("як папка архівів", "same as archive folder"));
+    auto* pickLogs = new QPushButton(T("Обрати", "Choose"), p0);
+    QObject::connect(pickLogs, &QPushButton::clicked, p0, [=]() {
+        QString d = QFileDialog::getExistingDirectory(p0, T("Оберіть папку логів", "Choose logs folder"),
+                                                      logsDir->text());
+        if (!d.isEmpty()) logsDir->setText(d);
+    });
+    auto* logsRow = new QHBoxLayout();
+    logsRow->addWidget(logsDir, 1);
+    logsRow->addWidget(pickLogs);
+    auto* keep = new QSpinBox(p0);
+    keep->setRange(1, 1000);
+    keep->setValue(config.keepLast);
+    auto* daily = new QSpinBox(p0);
+    daily->setRange(0, 365);
+    daily->setValue(config.dailyDays);
+    auto* today = new QSpinBox(p0);
+    today->setRange(0, 50);
+    today->setValue(config.todayMax);
+    auto* weekly = new QSpinBox(p0);
+    weekly->setRange(0, 520);
+    weekly->setValue(config.weeklyCount);
+    auto* monthly = new QSpinBox(p0);
+    monthly->setRange(0, 240);
+    monthly->setValue(config.monthlyCount);
+    auto* yearly = new QSpinBox(p0);
+    yearly->setRange(0, 50);
+    yearly->setValue(config.yearlyCount);
+    auto* archive = new QComboBox(p0);
     archive->addItems({"auto", "zip", "tar.zst"});
     archive->setCurrentText(config.archiveFormat);
-    auto* local = new QCheckBox("Local storage");
-    local->setChecked(config.localEnabled);
-    auto* tray = new QCheckBox("System tray");
+    auto* deleteMode = new QComboBox(p0);
+    deleteMode->addItem(T("Кошик", "Trash"), "trash");
+    deleteMode->addItem(T("Напряму", "Direct"), "direct");
+    deleteMode->setCurrentIndex(deleteMode->findData(config.deleteMode));
+    f0->addRow(localCheck);
+    f0->addRow(T("Локальна папка:", "Local folder:"), dirRow);
+    f0->addRow(T("Папка логів:", "Logs folder:"), logsRow);
+    f0->addRow(T("Архівів зберігати:", "Archives to keep:"), keep);
+    f0->addRow(T("GFS: щоденних днів", "GFS: daily days"), daily);
+    f0->addRow(T("GFS: архівів на день", "GFS: archives per day"), today);
+    f0->addRow(T("GFS: тижневих", "GFS: weekly"), weekly);
+    f0->addRow(T("GFS: місячних", "GFS: monthly"), monthly);
+    f0->addRow(T("GFS: річних", "GFS: yearly"), yearly);
+    f0->addRow(T("Формат архіву:", "Archive format:"), archive);
+    f0->addRow(T("Видалення:", "Deletion:"), deleteMode);
+    pages->addWidget(p0);
+
+    // Page 1: schedule
+    auto* p1 = new QWidget(this);
+    auto* f1 = new QFormLayout(p1);
+    auto* hour = new QSpinBox(p1);
+    hour->setRange(0, 23);
+    auto* minute = new QSpinBox(p1);
+    minute->setRange(0, 59);
+    const QStringList hm = config.scheduleTime.split(':');
+    hour->setValue(hm.value(0).toInt());
+    minute->setValue(hm.value(1).toInt());
+    auto* timeRow = new QHBoxLayout();
+    timeRow->addWidget(hour);
+    timeRow->addWidget(new QLabel(":", p1));
+    timeRow->addWidget(minute);
+    timeRow->addStretch(1);
+    auto* missed = new QCheckBox(T("Запускати пропущений бекап", "Run missed backup"), p1);
+    missed->setChecked(config.schedMissed);
+    auto* wake = new QCheckBox(T("Будити комп'ютер для бекапу", "Wake computer for backup"), p1);
+    wake->setChecked(config.schedWake);
+    auto* schedMsg = new QLabel(p1);
+    schedMsg->setWordWrap(true);
+    auto* addTask = new QPushButton(T("Додати в планувальник", "Add to scheduler"), p1);
+    auto* delTask = new QPushButton(T("Видалити з планувальника", "Remove from scheduler"), p1);
+    auto* taskRow = new QHBoxLayout();
+    taskRow->addWidget(addTask);
+    taskRow->addWidget(delTask);
+    taskRow->addStretch(1);
+    f1->addRow(T("Час запуску:", "Run time:"), timeRow);
+    f1->addRow(missed);
+    f1->addRow(wake);
+    f1->addRow(taskRow);
+    f1->addRow(schedMsg);
+    pages->addWidget(p1);
+
+    // Page 2: interface
+    auto* p2 = new QWidget(this);
+    auto* f2 = new QFormLayout(p2);
+    auto* lang = new QComboBox(p2);
+    lang->addItem("Українська", "uk");
+    lang->addItem("English", "en");
+    lang->setCurrentIndex(lang->findData(config.language));
+    auto* theme = new QComboBox(p2);
+    theme->addItem(T("Темна тема", "Dark theme"), "dark");
+    theme->addItem(T("Світла тема", "Light theme"), "light");
+    theme->setCurrentIndex(theme->findData(config.theme));
+    auto* scale = new QComboBox(p2);
+    scale->addItem(T("Авто", "Auto"), "auto");
+    scale->addItem("100%", "100");
+    scale->addItem("125%", "125");
+    scale->addItem("150%", "150");
+    scale->setCurrentIndex(scale->findData(config.uiScale));
+    auto* langNote = new QLabel(
+        T("Мова та тема застосуються після перезапуску програми.",
+          "Language and theme apply after restarting the app."), p2);
+    langNote->setWordWrap(true);
+    f2->addRow(T("Мова:", "Language:"), lang);
+    f2->addRow(T("Тема:", "Theme:"), theme);
+    f2->addRow(T("Масштаб:", "Scale:"), scale);
+    f2->addRow(langNote);
+    pages->addWidget(p2);
+
+    // Page 3: tray & security
+    auto* p3 = new QWidget(this);
+    auto* f3 = new QFormLayout(p3);
+    auto* server = new QLineEdit(config.server, p3);
+    auto* loginPin = new QLineEdit(config.loginPin, p3);
+    loginPin->setEchoMode(QLineEdit::Password);
+    auto* editorPin = new QLineEdit(config.editorPin, p3);
+    editorPin->setEchoMode(QLineEdit::Password);
+    auto* tray = new QCheckBox(T("Показувати іконку в треї", "Show tray icon"), p3);
     tray->setChecked(config.trayEnabled);
+    auto* minTray = new QCheckBox(T("Згортати в трей", "Minimize to tray"), p3);
+    minTray->setChecked(config.minimizeToTray);
+    auto* noClean = new QCheckBox(T("Не очищати старі архіви", "Do not clean old archives"), p3);
+    noClean->setChecked(config.noClean);
+    f3->addRow(T("Сервер:", "Server:"), server);
+    f3->addRow("LOGIN PIN:", loginPin);
+    f3->addRow("EDITOR PIN:", editorPin);
+    f3->addRow(tray);
+    f3->addRow(minTray);
+    f3->addRow(noClean);
+    pages->addWidget(p3);
 
-    form->addRow("Server", server);
-    form->addRow("LOGIN PIN", loginPin);
-    form->addRow("EDITOR PIN", editorPin);
-    form->addRow("Backup folder", backupDir);
-    form->addRow("Schedule (HH:MM)", schedule);
-    form->addRow("Archives to keep", keep);
-    form->addRow("Language", lang);
-    form->addRow("Theme", theme);
-    form->addRow("Archive format", archive);
-    form->addRow(local);
-    form->addRow(tray);
-    layout->addLayout(form);
+    QObject::connect(nav, &QListWidget::currentRowChanged, pages,
+                     &QStackedWidget::setCurrentIndex);
+    nav->setCurrentRow(0);
 
-    auto* buttons =
-        new QDialogButtonBox(QDialogButtonBox::Save |
-                             QDialogButtonBox::Cancel);
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, this, [&]() {
+    // Scheduler actions
+    auto timeText = [hour, minute]() {
+        return QString("%1:%2").arg(hour->value(), 2, 10, QChar('0'))
+            .arg(minute->value(), 2, 10, QChar('0'));
+    };
+    QObject::connect(addTask, &QPushButton::clicked, this, [=, &config]() {
+        AppConfig tmp = config;
+        tmp.scheduleTime = timeText();
+        tmp.schedMissed = missed->isChecked();
+        tmp.schedWake = wake->isChecked();
+        QString err;
+        bool ok = installScheduledBackup(tmp, tmp.scheduleTime, &err);
+        schedMsg->setText(ok ? T("Завдання додано в планувальник.", "Task added to scheduler.")
+                             : err);
+    });
+    QObject::connect(delTask, &QPushButton::clicked, this, [=]() {
+        QString err;
+        bool ok = removeScheduledBackup(&err);
+        schedMsg->setText(ok ? T("Завдання видалено.", "Task removed.") : err);
+    });
+
+    // Buttons
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, this);
+    root->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, this, [=, &config]() {
+        config.localEnabled = localCheck->isChecked();
+        config.backupDir = backupDir->text().trimmed();
+        config.logsDir = logsDir->text().trimmed();
+        config.keepLast = keep->value();
+        config.dailyDays = daily->value();
+        config.todayMax = today->value();
+        config.weeklyCount = weekly->value();
+        config.monthlyCount = monthly->value();
+        config.yearlyCount = yearly->value();
+        config.archiveFormat = archive->currentText();
+        config.deleteMode = deleteMode->currentData().toString();
+        config.scheduleTime = timeText();
+        config.schedMissed = missed->isChecked();
+        config.schedWake = wake->isChecked();
+        config.language = lang->currentData().toString();
+        config.theme = theme->currentData().toString();
+        config.uiScale = scale->currentData().toString();
         config.server = server->text().trimmed();
         config.loginPin = loginPin->text().trimmed();
         config.editorPin = editorPin->text().trimmed();
-        config.backupDir = backupDir->text().trimmed();
-        config.scheduleTime = schedule->text().trimmed();
-        config.keepLast = keep->text().toInt();
-        config.language = lang->currentData().toString();
-        config.theme = theme->currentText();
-        config.archiveFormat = archive->currentText();
-        config.localEnabled = local->isChecked();
         config.trayEnabled = tray->isChecked();
+        config.minimizeToTray = minTray->isChecked();
+        config.noClean = noClean->isChecked();
         saveAppConfig(config);
-        QString schedulerError;
-        if (!schedule->text().isEmpty())
-            installScheduledBackup(config, schedule->text(),
-                                   &schedulerError);
         accept();
     });
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 }
 
 StatsDialog::StatsDialog(const AppConfig& config, QWidget* parent)

@@ -26,6 +26,13 @@ struct AppConfig {
     bool minimizeToTray = true;
     bool noClean = false;
     int keepLast = 5;
+    int dailyDays = 7;
+    int todayMax = 2;
+    int weeklyCount = 4;
+    int monthlyCount = 12;
+    int yearlyCount = 3;
+    bool schedMissed = true;
+    bool schedWake = false;
 };
 
 AppConfig loadAppConfig();
