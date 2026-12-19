@@ -61,5 +61,17 @@ add_executable(homegrid-backup-cpp-golden
     src/NetUtil.cpp
 )
 target_include_directories(homegrid-backup-cpp-golden PRIVATE src)
+add_executable(homegrid-backup-cpp-gfs
+    tests/cpp/test_gfs.cpp
+    src/AppConfig.cpp
+    src/Gfs.cpp
+    src/Recycle.cpp
+)
+target_include_directories(homegrid-backup-cpp-gfs PRIVATE src)
+target_link_libraries(homegrid-backup-cpp-gfs PRIVATE Qt5::Core)
+set_target_properties(homegrid-backup-cpp-gfs PROPERTIES CXX_STANDARD 17)
+add_test(NAME homegrid_backup_cpp_gfs
+         COMMAND homegrid-backup-cpp-gfs)
+
 add_test(NAME homegrid_backup_cpp_golden
          COMMAND homegrid-backup-cpp-golden)

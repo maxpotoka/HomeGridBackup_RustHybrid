@@ -34,6 +34,9 @@
 #include <QGridLayout>
 #include <QDateTime>
 #include <QFrame>
+#include <QMouseEvent>
+#include <QToolTip>
+#include <QMessageBox>
 #include <thread>
 
 SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
@@ -315,10 +318,21 @@ public:
     MonthlyChart(const QVector<QPair<QString, int>>& months, QWidget* parent)
         : QWidget(parent), months_(months) {
         setMinimumHeight(180);
+        setMouseTracking(true);
     }
     void setData(const QVector<QPair<QString, int>>& months) {
         months_ = months;
         update();
+    }
+
+protected:
+    void mouseMoveEvent(QMouseEvent* e) override {
+        if (months_.isEmpty()) return;
+        const double slot = double(width() - 80) / months_.size();
+        int i = int((e->x() - 40) / slot);
+        if (i < 0 || i >= months_.size()) { QToolTip::hideText(); return; }
+        QToolTip::showText(e->globalPos(),
+            QString("%1: %2").arg(months_[i].first).arg(months_[i].second), this);
     }
 
 protected:
@@ -512,6 +526,25 @@ AnalyzerDialog::AnalyzerDialog(const AppConfig& config, QWidget* parent)
     verifyBtn_ = new QPushButton(tr2(config, "Перевірити SHA-256 + CRC32",
                                      "Verify SHA-256 + CRC32"), this);
     delBtn_ = new QPushButton(tr2(config, "Видалити пошкоджені", "Delete damaged"), this);
+    auto* noShaBtn = new QPushButton(this);
+    top->addWidget(noShaBtn);
+    connect(noShaBtn, &QPushButton::clicked, this, [this, noShaBtn, config]() {
+        QStringList miss;
+        for (const QString& n : archiveNames(config.backupDir))
+            if (!QFile::exists(QDir(config.backupDir).filePath(n) + ".sha256")) miss << n;
+        if (miss.isEmpty()) {
+            QMessageBox::information(this, tr2(config, "Перевірка SHA-256", "SHA-256 check"),
+                tr2(config, "Усі архіви мають .sha256 файл.", "All archives have a .sha256 file."));
+            return;
+        }
+        QString text = tr2(config, "Архіви без .sha256 файлу:\n\n", "Archives without .sha256 file:\n\n");
+        const int shown = qMin<int>(12, miss.size());
+        for (int i = 0; i < shown; ++i) text += "• " + miss[i] + "\n";
+        if (miss.size() > shown)
+            text += QString("… +%1").arg(miss.size() - shown);
+        QMessageBox::information(this, tr2(config, "Перевірка SHA-256", "SHA-256 check"), text);
+    });
+    noShaBtn->setText(tr2(config, "Без .sha256", "Without .sha256"));
     delBtn_->setEnabled(false);
     top->addWidget(verifyBtn_);
     top->addWidget(delBtn_);

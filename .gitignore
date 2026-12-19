@@ -82,6 +82,7 @@ __pycache__/
 !/tests/cpp/
 /tests/cpp/*
 !/tests/cpp/test_golden.cpp
+!/tests/cpp/test_gfs.cpp
 !/tests/cpp/test_modules.cpp
 
 !/packaging/windows_user_setup.iss
