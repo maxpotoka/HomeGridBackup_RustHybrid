@@ -645,19 +645,23 @@ private:
         scanBtn_ = new QPushButton(T("Сканувати", "Scan"), conn);
         connect(scanBtn_, &QPushButton::clicked, this, &MainWindow::scanServers);
         grid->addWidget(scanBtn_, 0, 2);
-        grid->addWidget(new QLabel("PIN:", conn), 1, 0);
+        grid->addWidget(new QLabel("LOGIN PIN:", conn), 1, 0);
         pin_ = new QLineEdit(config_.loginPin, conn);
         pin_->setEchoMode(QLineEdit::Password);
         grid->addWidget(pin_, 1, 1);
         connectBtn_ = new QPushButton(T("Підключитися", "Connect"), conn);
         connect(connectBtn_, &QPushButton::clicked, this, &MainWindow::doConnect);
         grid->addWidget(connectBtn_, 1, 2);
-        grid->addWidget(new QLabel(T("Обрані:", "Favorites:"), conn), 2, 0);
-        favBar_ = new QHBoxLayout();
-        grid->addLayout(favBar_, 2, 1);
+        grid->addWidget(new QLabel("EDITOR PIN:", conn), 2, 0);
+        editorPin_ = new QLineEdit(config_.editorPin, conn);
+        editorPin_->setEchoMode(QLineEdit::Password);
+        grid->addWidget(editorPin_, 2, 1);
         historyBtn_ = new QPushButton(T("Історія", "History"), conn);
         connect(historyBtn_, &QPushButton::clicked, this, &MainWindow::showHistory);
         grid->addWidget(historyBtn_, 2, 2);
+        grid->addWidget(new QLabel(T("Обрані:", "Favorites:"), conn), 3, 0);
+        favBar_ = new QHBoxLayout();
+        grid->addLayout(favBar_, 3, 1, 1, 2);
         cl->addLayout(grid);
         cl->addStretch(1);
         top->addWidget(conn, 1);
@@ -857,7 +861,7 @@ private:
         const QString last = QSettings("HomeGrid", "HomeGridBackupCpp")
                                  .value("lastBackup").toString();
         lastLbl_->setText(T("Останній бекап: ", "Last backup: ") +
-                          (last.isEmpty() ? QStringLiteral("—") : last));
+                          (last.isEmpty() ? QString::fromUtf8("—") : last));
         int archives = QDir(dir).entryList({"*.zip", "*.tar.zst"}, QDir::Files).size();
         kpi_->setText(T("Бекапів: ", "Backups: ") + QString::number(archives));
     }
@@ -903,8 +907,11 @@ private:
     void doConnect() {
         config_.server = server_->text().trimmed();
         config_.loginPin = pin_->text().trimmed();
+        config_.editorPin = editorPin_->text().trimmed();
         cppConfig_.server = config_.server;
         cppConfig_.loginPin = config_.loginPin;
+        cppConfig_.editorPin = config_.editorPin;
+        saveAppConfig(cppConfig_);
         log_->appendPlainText(T("Сервер: ", "Server: ") + config_.server);
     }
 
@@ -964,6 +971,7 @@ private:
             config_.loginPin = cppConfig_.loginPin;
             server_->setText(cppConfig_.server);
             pin_->setText(cppConfig_.loginPin);
+            editorPin_->setText(cppConfig_.editorPin);
             dirEdit_->setText(cppConfig_.backupDir);
             applyTheme(cppConfig_.theme);
         }
@@ -1008,6 +1016,7 @@ private:
     void startBackup() {
         config_.server = server_->text().trimmed();
         config_.loginPin = pin_->text().trimmed();
+        config_.editorPin = editorPin_->text().trimmed();
         startBtn_->setEnabled(false);
         progress_->setValue(0);
         gaugeMain_->setValue(0, "");
@@ -1054,6 +1063,7 @@ private:
     QPushButton* modeBtn_ = nullptr;
     QLineEdit* server_ = nullptr;
     QLineEdit* pin_ = nullptr;
+    QLineEdit* editorPin_ = nullptr;
     QPushButton* scanBtn_ = nullptr;
     QPushButton* connectBtn_ = nullptr;
     QPushButton* historyBtn_ = nullptr;

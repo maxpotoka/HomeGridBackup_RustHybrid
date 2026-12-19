@@ -78,11 +78,30 @@ bool runCppBackup(AppConfig& config,
     progress(context, progressCallback, 5, "Preparing server archive");
     QJsonObject payload;
     payload["format"] = "zip";
-    HttpResult prepare = http.request(
-        QUrl(server + "/api/migration/export/prepare?format=zip"),
-        "POST",
-        QJsonDocument(payload).toJson(QJsonDocument::Compact),
-        true, 20000);
+    const QUrl prepareUrl(server + "/api/migration/export/prepare?format=zip");
+    const QByteArray prepareBody =
+        QJsonDocument(payload).toJson(QJsonDocument::Compact);
+    HttpResult prepare = http.request(prepareUrl, "POST", prepareBody, true, 20000);
+
+    // Same as core/backup.py: if the server asks for editor rights,
+    // unlock with EDITOR PIN and prepare the export again.
+    if (!prepare.ok && prepare.body.contains("editor_pin_required")) {
+        if (config.editorPin.isEmpty()) {
+            *error = "EDITOR PIN is required for export";
+            return false;
+        }
+        report(context, logCallback, "Editor rights required, unlocking.");
+        QJsonObject unlock;
+        unlock["pin"] = config.editorPin;
+        HttpResult unlocked = http.request(
+            QUrl(server + "/api/auth/editor/unlock"), "POST",
+            QJsonDocument(unlock).toJson(QJsonDocument::Compact));
+        if (!unlocked.ok) {
+            *error = "Editor unlock failed: " + unlocked.error;
+            return false;
+        }
+        prepare = http.request(prepareUrl, "POST", prepareBody, true, 20000);
+    }
     if (!prepare.ok) {
         *error = "Archive preparation failed: " + prepare.error;
         return false;
