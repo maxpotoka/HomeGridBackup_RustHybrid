@@ -10,7 +10,6 @@ struct AppConfig {
     QString sessionToken;
     QString clientToken;
     QString backupDir;
-    QString networkDir;
     QString logsDir;
     QString language = "en";
     QString theme = "dark";
@@ -23,7 +22,6 @@ struct AppConfig {
     int dlChunkMb = 0;
     QJsonArray operationHistory;
     bool localEnabled = true;
-    bool networkEnabled = false;
     bool trayEnabled = true;
     bool minimizeToTray = true;
     bool noClean = false;

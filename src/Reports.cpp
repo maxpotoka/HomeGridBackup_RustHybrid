@@ -64,21 +64,3 @@ ReportResult writeOperationReports(
     return r;
 }
 
-bool syncNetworkReports(const AppConfig& config) {
-    if (config.networkDir.isEmpty()) return false;
-    QDir source(reportsDir(config));
-    QDir target(config.networkDir);
-    if (!target.mkpath(".HomeGridBackup-sources")) return false;
-    QString dest =
-        target.filePath(".HomeGridBackup-sources");
-    for (const QFileInfo& info :
-         source.entryInfoList(
-             QStringList() << "*.jsonl" << "*.csv" << "*.log",
-             QDir::Files)) {
-        if (!QFile::copy(
-                info.absoluteFilePath(),
-                dest + "/" + info.fileName()))
-            QFile::remove(dest + "/" + info.fileName());
-    }
-    return true;
-}

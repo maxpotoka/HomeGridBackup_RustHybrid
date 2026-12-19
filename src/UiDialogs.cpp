@@ -36,7 +36,6 @@ SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
     auto* editorPin = new QLineEdit(config.editorPin);
     editorPin->setEchoMode(QLineEdit::Password);
     auto* backupDir = new QLineEdit(config.backupDir);
-    auto* networkDir = new QLineEdit(config.networkDir);
     auto* schedule = new QLineEdit(config.scheduleTime);
     auto* keep = new QLineEdit(QString::number(config.keepLast));
     auto* lang = new QComboBox();
@@ -51,8 +50,6 @@ SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
     archive->setCurrentText(config.archiveFormat);
     auto* local = new QCheckBox("Local storage");
     local->setChecked(config.localEnabled);
-    auto* network = new QCheckBox("Network storage");
-    network->setChecked(config.networkEnabled);
     auto* tray = new QCheckBox("System tray");
     tray->setChecked(config.trayEnabled);
 
@@ -60,14 +57,12 @@ SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
     form->addRow("LOGIN PIN", loginPin);
     form->addRow("EDITOR PIN", editorPin);
     form->addRow("Backup folder", backupDir);
-    form->addRow("Network folder", networkDir);
     form->addRow("Schedule (HH:MM)", schedule);
     form->addRow("Archives to keep", keep);
     form->addRow("Language", lang);
     form->addRow("Theme", theme);
     form->addRow("Archive format", archive);
     form->addRow(local);
-    form->addRow(network);
     form->addRow(tray);
     layout->addLayout(form);
 
@@ -80,14 +75,12 @@ SettingsDialog::SettingsDialog(AppConfig& config, QWidget* parent)
         config.loginPin = loginPin->text().trimmed();
         config.editorPin = editorPin->text().trimmed();
         config.backupDir = backupDir->text().trimmed();
-        config.networkDir = networkDir->text().trimmed();
         config.scheduleTime = schedule->text().trimmed();
         config.keepLast = keep->text().toInt();
         config.language = lang->currentData().toString();
         config.theme = theme->currentText();
         config.archiveFormat = archive->currentText();
         config.localEnabled = local->isChecked();
-        config.networkEnabled = network->isChecked();
         config.trayEnabled = tray->isChecked();
         saveAppConfig(config);
         QString schedulerError;

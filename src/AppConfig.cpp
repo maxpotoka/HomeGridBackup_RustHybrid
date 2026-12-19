@@ -36,13 +36,11 @@ AppConfig loadAppConfig() {
     QJsonObject o = QJsonDocument::fromJson(file.readAll()).object();
     c.server = o.value("server").toString();
     c.backupDir = o.value("backup_dir").toString(c.backupDir);
-    c.networkDir = o.value("net_dir").toString();
     c.logsDir = o.value("logs_dir").toString();
     c.language = o.value("lang").toString("en");
     c.theme = o.value("theme").toString("dark");
     c.archiveFormat = o.value("archive_format").toString("auto");
     c.localEnabled = o.value("local_enabled").toBool(true);
-    c.networkEnabled = o.value("net_enabled").toBool(false);
     c.trayEnabled = o.value("tray_enabled").toBool(true);
     c.minimizeToTray = o.value("minimize_to_tray").toBool(true);
     c.keepLast = o.value("keep_last_count").toInt(5);
@@ -61,13 +59,11 @@ bool saveAppConfig(const AppConfig& c) {
     QJsonObject o;
     o["server"] = c.server;
     o["backup_dir"] = c.backupDir;
-    o["net_dir"] = c.networkDir;
     o["logs_dir"] = c.logsDir;
     o["lang"] = c.language;
     o["theme"] = c.theme;
     o["archive_format"] = c.archiveFormat;
     o["local_enabled"] = c.localEnabled;
-    o["net_enabled"] = c.networkEnabled;
     o["tray_enabled"] = c.trayEnabled;
     o["minimize_to_tray"] = c.minimizeToTray;
     o["keep_last_count"] = c.keepLast;

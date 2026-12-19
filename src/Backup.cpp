@@ -172,13 +172,6 @@ bool runCppBackup(AppConfig& config,
     if (sha.open(QIODevice::WriteOnly | QIODevice::Truncate))
         sha.write(integrity.sha256.toUtf8() + "\n");
 
-    if (config.networkEnabled && !config.networkDir.isEmpty()) {
-        QDir().mkpath(config.networkDir);
-        QString name = QFileInfo(finalPath).fileName();
-        QFile::copy(finalPath, QDir(config.networkDir).filePath(name));
-        QFile::copy(finalPath + ".sha256",
-                    QDir(config.networkDir).filePath(name + ".sha256"));
-    }
     applyGfsRetention(config);
     QJsonObject operation;
     operation["ts"] =

@@ -17,4 +17,3 @@ ReportResult writeOperationReports(
     const QString& operationId,
     const QJsonObject& operation);
 
-bool syncNetworkReports(const AppConfig& config);
