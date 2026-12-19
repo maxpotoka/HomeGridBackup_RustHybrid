@@ -51,7 +51,7 @@
 
 namespace fs = std::filesystem;
 
-static const char* APP_VERSION = "5.0.0-cpp";
+static const char* APP_VERSION = "5.0.1-cpp";
 static const char* DEFAULT_CLIENT_TOKEN =
     "pK5hquN9wdrSgIr55FR0WyL16qnpC_cEf1Y6jUjyd14";
 

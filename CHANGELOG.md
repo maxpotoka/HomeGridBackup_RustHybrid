@@ -1,4 +1,6 @@
 # Changelog
+
+- `cpp-5.0.1`: Window title and `--version` show the C++ build (`5.0.1-cpp`). Mirror copy and rclone/pcloud file-cloud sync removed; shared speed statistics kept. Server address rules ported from the Python client (default port 18899 for IP addresses, `homegridmonitor.com` for bare names). Requests to Serveo tunnel hosts add `serveo-skip-browser-warning=true`. Golden tests added (`tests/cpp/test_golden.cpp`).
 - `cpp-native-core-5.0.0`: Added an initial C++17 Qt implementation with GUI/CLI entry points, compatible `config.json` storage, Qt Network API integration, buffered copy, CRC32/SHA-256 verification and CMake build.
 - `cpp-native-modules-5.0.1`: Split C++ implementation into configuration, network, integrity, GFS, scheduler, cloud, tray, files and i18n modules; CLI and GUI now use the native C++ backup orchestrator.
 - `cpp-full-desktop-android-5.0.2`: Added Qt settings/statistics/operations/analyzer/report dialogs, LAN scanning, single-instance protection, secret isolation in `.env`, operation history, Android manifest and C++ Android build workflow.

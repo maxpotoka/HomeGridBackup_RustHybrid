@@ -34,7 +34,7 @@ HttpResult NetworkClient::request(const QUrl& url_in,
     const QUrl url(QString::fromStdString(hgb::with_tunnel_skip(url_in.toString().toStdString())));
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader,
-                  "HomeGridBackupCpp/5.0");
+                  "HomeGridBackupCpp/5.0.1");
     req.setRawHeader("Accept", "application/json, text/html, */*");
     if (json)
         req.setHeader(QNetworkRequest::ContentTypeHeader,
@@ -90,7 +90,7 @@ bool NetworkClient::download(
     const QUrl url(QString::fromStdString(hgb::with_tunnel_skip(url_in.toString().toStdString())));
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader,
-                  "HomeGridBackupCpp/5.0");
+                  "HomeGridBackupCpp/5.0.1");
     if (!config_->sessionToken.isEmpty())
         req.setRawHeader("Cookie",
                          "homegrid_dash_session=" +
